@@ -65,3 +65,13 @@ describe('contract chart lines', () => {
     expect(rangeStart('ALL', '2026-12-19')).toBeNull()
   })
 })
+
+describe('chain picker', () => {
+  it('shows the strikes nearest the price', async () => {
+    const { nearPrice } = await import('./logic')
+    const rows = Array.from({ length: 40 }, (_, i) => ({ strike: 100 + i * 5 }))
+    const shown = nearPrice(rows, 201, 3, false)
+    expect(shown.map((r) => r.strike)).toEqual([185, 190, 195, 200, 205, 210, 215])
+    expect(nearPrice(rows, 201, 3, true)).toHaveLength(40)
+  })
+})

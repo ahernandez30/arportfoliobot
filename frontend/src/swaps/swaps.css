@@ -609,3 +609,103 @@
   --series-1: #2a78d6;
   --series-2: #eb6834;
 }
+
+/* ---------- option chain picker ---------- */
+
+.picker-mode {
+  align-self: flex-start;
+}
+
+.chain-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chain-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.chain-picker-head .field {
+  width: 140px;
+}
+
+.chain-picker-head .chain-under {
+  align-self: center;
+  margin-left: auto;
+}
+
+.exp-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.exp-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.exp-btn span:last-child {
+  font-size: 0.7rem;
+}
+
+.exp-btn.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.exp-btn.on .muted {
+  color: var(--on-accent);
+}
+
+.chain-pick-row {
+  cursor: pointer;
+}
+
+.chain-pick-row:hover td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.chain-pick-row.itm td {
+  background: color-mix(in srgb, var(--text-2) 9%, transparent);
+}
+
+.chain-pick-row td.strike {
+  font-weight: 650;
+}
+
+.price-line-row td {
+  padding: 0 !important;
+  border-bottom: 0;
+}
+
+.price-line-row span {
+  display: block;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  border-top: 2px solid var(--accent);
+  text-align: right;
+}
+
+.is-loading {
+  opacity: 0.6;
+}

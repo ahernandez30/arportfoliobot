@@ -112,3 +112,14 @@ export function rangeStart(range: string, today: string): string | null {
   d.setUTCMonth(d.getUTCMonth() - months)
   return d.toISOString().slice(0, 10)
 }
+
+/** Rows to show: the `around` strikes nearest the price on each side, or all of them. */
+export function nearPrice<T extends { strike: number }>(rows: T[], last: number | null, around: number, all: boolean): T[] {
+  if (all || last == null || rows.length <= around * 2 + 1) return rows
+  let atm = 0
+  rows.forEach((r, i) => {
+    if (Math.abs(r.strike - last) < Math.abs(rows[atm].strike - last)) atm = i
+  })
+  return rows.slice(Math.max(0, atm - around), atm + around + 1)
+}
+

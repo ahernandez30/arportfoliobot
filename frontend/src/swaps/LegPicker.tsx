@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { api, ApiError } from '../api'
 import { SYMBOL_RE } from '../forms'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { formatDay } from '../money'
+import ChainPicker from './ChainPicker'
 import { formatCount, formatIv, formatPctPlain, formatPts, legLabel } from './logic'
 import type { Candidate, Candidates, OptionType } from './types'
 
@@ -18,7 +19,8 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'open_interest', label: 'Most open interest' },
 ]
 
-/** Finds a contract for one leg: out-of-the-money options of a symbol inside a days-to-expiration window. */
+/** Picks the contract for one leg: type a ticker and choose from its option chain (default), or search
+ * out-of-the-money contracts of a ticker across a days-to-expiration window. */
 export default function LegPicker({ title, hint, value, onPick, defaultSymbol }: {
   title: string
   hint: string
@@ -38,9 +40,9 @@ export default function LegPicker({ title, hint, value, onPick, defaultSymbol }:
   const [error, setError] = useState<string | null>(null)
   const [sort, setSort] = useState<SortKey>('strike')
   const [open, setOpen] = useState(value == null)
+  const [mode, setMode] = useState<'chain' | 'find'>('chain')
 
-  async function search(e?: FormEvent) {
-    e?.preventDefault()
+  async function search() {
     const s = symbol.trim().toUpperCase()
     if (!SYMBOL_RE.test(s)) { setError('Type a valid symbol.'); return }
     setBusy(true)
@@ -80,8 +82,19 @@ export default function LegPicker({ title, hint, value, onPick, defaultSymbol }:
         )}
       </div>
       {open && (
+        <div className="segmented segmented-small picker-mode" role="group" aria-label="How to pick">
+          <button type="button" aria-pressed={mode === 'chain'} onClick={() => setMode('chain')}>Option chain</button>
+          <button type="button" aria-pressed={mode === 'find'} onClick={() => setMode('find')}>Search across expirations</button>
+        </div>
+      )}
+      {open && mode === 'chain' && (
+        <ChainPicker defaultSymbol={value?.underlying ?? defaultSymbol} value={value}
+          onPick={(p) => { onPick(p); setOpen(false) }} />
+      )}
+      {open && mode === 'find' && (
         <>
-          <form className="picker-filters" onSubmit={search}>
+          {/* Inside the New pair form, so no <form> of its own: Enter in a box or the button searches. */}
+          <div className="picker-filters" onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); void search() } }}>
             <label className="field"><span>Symbol</span>
               <input className="input symbol-input" value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} spellCheck={false} />
             </label>
@@ -95,8 +108,8 @@ export default function LegPicker({ title, hint, value, onPick, defaultSymbol }:
             <label className="field"><span>% out of the money from</span><input className="input num" inputMode="decimal" value={minOtm} onChange={(e) => setMinOtm(e.target.value)} /></label>
             <label className="field"><span>to</span><input className="input num" inputMode="decimal" value={maxOtm} onChange={(e) => setMaxOtm(e.target.value)} /></label>
             <label className="field"><span>Min. open interest</span><input className="input num" inputMode="numeric" value={minOi} onChange={(e) => setMinOi(e.target.value)} /></label>
-            <button className="btn btn-primary" disabled={busy}>{busy ? 'Loading…' : 'Find contracts'}</button>
-          </form>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void search()}>{busy ? 'Loading…' : 'Find contracts'}</button>
+          </div>
           {error && <p className="msg msg-warn">{error}</p>}
           {data && rows.length > 0 && (
             <>
