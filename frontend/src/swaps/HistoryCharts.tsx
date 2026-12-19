@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { BaselineSeries, ColorType, createChart, LineSeries, type IChartApi, type Time, type UTCTimestamp } from 'lightweight-charts'
+import { BaselineSeries, ColorType, createChart, type IChartApi, type UTCTimestamp } from 'lightweight-charts'
 import { api, ApiError } from '../api'
 import { useMe } from '../auth'
 import { formatMoney } from '../money'
+import ContractChart from './ContractChart'
 import type { History, Pair } from './types'
 
 function cssVar(name: string): string {
@@ -23,14 +24,14 @@ function baseChart(el: HTMLElement, priceFormatter: (v: number) => string, timeV
   })
 }
 
-/** The swap edge through the session (a sample every few minutes) and both legs' daily volatility. */
+/** Both contracts on one chart (stock, contract price, open interest, IV, median IV), and the swap edge
+ * through the session (a sample every few minutes). */
 export default function HistoryCharts({ pair }: { pair: Pair }) {
   const theme = useMe().settings.display.theme
   const [data, setData] = useState<History | null>(null)
   const [days, setDays] = useState(10)
   const [error, setError] = useState<string | null>(null)
   const edgeBox = useRef<HTMLDivElement>(null)
-  const ivBox = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -55,23 +56,11 @@ export default function HistoryCharts({ pair }: { pair: Pair }) {
     return () => c.remove()
   }, [data, theme, pair.alert_usd])
 
-  useEffect(() => {
-    if (!data || !ivBox.current) return
-    const c = baseChart(ivBox.current, (v) => `${v.toFixed(1)}%`, false)
-    const series = (leg: 'a' | 'b', color: string) => {
-      const s = c.addSeries(LineSeries, { color, lineWidth: 2, priceLineVisible: false })
-      s.setData(data.iv[leg].filter((d) => d.iv != null).map((d) => ({ time: d.day as Time, value: (d.iv as number) * 100 })))
-    }
-    series('a', cssVar('--series-1') || cssVar('--accent'))
-    series('b', cssVar('--series-2') || cssVar('--paper'))
-    c.timeScale().fitContent()
-    return () => c.remove()
-  }, [data, theme])
-
   const marks = data?.marks.length ?? 0
   return (
     <div className="history-charts">
       {error && <p className="msg msg-error">{error}</p>}
+      {data && <ContractChart pair={pair} data={data} />}
       <div className="chart-block">
         <div className="chart-legend">
           <b>Swap edge</b>
@@ -82,15 +71,6 @@ export default function HistoryCharts({ pair }: { pair: Pair }) {
         </div>
         <div ref={edgeBox} className="swap-chart-box" role="img" aria-label="Swap edge over time" />
         {data && marks === 0 && <p className="muted small">No samples yet. The worker records one every 5 minutes while the market is open.</p>}
-      </div>
-      <div className="chart-block">
-        <div className="chart-legend">
-          <b>Implied volatility by day</b>
-          <span className="legend-item"><span className="swatch swatch-a" />A</span>
-          <span className="legend-item"><span className="swatch swatch-b" />B</span>
-          <span className="muted small">past days from closing prices, days the site watched from the live middle price</span>
-        </div>
-        <div ref={ivBox} className="swap-chart-box" role="img" aria-label="Implied volatility of both legs by day" />
       </div>
     </div>
   )

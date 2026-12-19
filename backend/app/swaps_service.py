@@ -62,7 +62,7 @@ def iv_history(db: Session, user_id: int, contracts: list[str]) -> dict[str, lis
 
 
 def needs_backfill(marks: list[OptionIvMark]) -> bool:
-    return sum(1 for m in marks if m.source == "close") < MIN_HISTORY
+    return sum(1 for m in marks if m.source == "close" and m.iv is not None) < MIN_HISTORY
 
 
 async def backfill(db: Session, user_id: int, md: MarketData, leg: dict, today: date | None = None) -> int:

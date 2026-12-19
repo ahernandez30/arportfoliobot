@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from app import routes_market, swaps, swaps_worker
+from app import routes_market, swaps, swaps_service, swaps_worker
 from app.backtest.option_history import black_scholes
 from app.marketdata import service
 from app.marketdata.bars import NY
@@ -274,3 +274,9 @@ def test_tradier_option_with_greeks():
     assert o.iv == 0.447 and o.delta == 0.41 and o.open_interest == 3400 and o.expiration == EXP_A
     assert parse_option({"symbol": A, "option_type": "call", "strike": 500, "expiration_date": EXP_A.isoformat(),
                          "greeks": {"mid_iv": 0}}, "TSLA", None).iv is None
+
+
+def test_days_without_volatility_do_not_count_as_history():
+    m = lambda iv: OptionIvMark(user_id=1, contract=A, day=TODAY, iv=iv, source="close")  # noqa: E731
+    assert swaps_service.needs_backfill([m(None)] * 12)
+    assert not swaps_service.needs_backfill([m(0.4)] * 5)

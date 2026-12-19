@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatIv, formatPts, ivWord, legLabel, maxBuy, ordinal, rangePos, swapCash } from './logic'
+import { contractLines, formatIv, formatPts, ivWord, legLabel, maxBuy, median, ordinal, rangePos, rangeStart, swapCash } from './logic'
 
 describe('swaps logic', () => {
   it('formats volatility', () => {
@@ -34,5 +34,34 @@ describe('swaps logic', () => {
     expect(ordinal(1)).toBe('1st')
     expect(ordinal(12)).toBe('12th')
     expect(ordinal(83)).toBe('83rd')
+  })
+})
+
+describe('contract chart lines', () => {
+  const rows = [
+    { day: '2026-12-01', iv: 0.4, price: 10, underlying: 100, open_interest: null },
+    { day: '2026-12-02', iv: 0.5, price: 11, underlying: 101, open_interest: 500 },
+    { day: '2026-12-03', iv: 0.6, price: 12, underlying: 102, open_interest: 520 },
+    { day: '2026-12-04', iv: null, price: null, underlying: 103, open_interest: 530 },
+  ]
+  it('builds each measure, skipping missing days', () => {
+    const l = contractLines(rows, null)
+    expect(l.stock.map((p) => p.value)).toEqual([100, 101, 102, 103])
+    expect(l.oi.map((p) => p.time)).toEqual(['2026-12-02', '2026-12-03', '2026-12-04'])
+    expect(l.iv.map((p) => p.value)).toEqual([40, 50, 60])
+    expect(l.median.every((p) => p.value === 50)).toBe(true)
+    expect(l.median).toHaveLength(4)
+  })
+  it('keeps the median over all history when the range is shorter', () => {
+    const l = contractLines(rows, '2026-12-03')
+    expect(l.stock).toHaveLength(2)
+    expect(l.median[0].value).toBe(50)
+  })
+  it('works out medians and ranges', () => {
+    expect(median([3, 1, 2])).toBe(2)
+    expect(median([1, 2, 3, 4])).toBe(2.5)
+    expect(median([])).toBeNull()
+    expect(rangeStart('3M', '2026-12-19')).toBe('2026-09-19')
+    expect(rangeStart('ALL', '2026-12-19')).toBeNull()
   })
 })

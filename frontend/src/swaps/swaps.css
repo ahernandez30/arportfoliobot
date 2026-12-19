@@ -385,9 +385,118 @@
 /* ---------- charts ---------- */
 
 .history-charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.history-charts .chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.history-charts .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- the contract chart ---------- */
+
+.contract-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.contract-chart-head {
+  justify-content: space-between;
+}
+
+.contract-chart-box {
+  height: 420px;
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .contract-chart-box {
+    height: 320px;
+  }
+}
+
+.segmented-small button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+.line-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.toggle-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 220px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.line-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.line-toggle.on {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--text-2);
+}
+
+.line-toggle b {
+  font-weight: 600;
+}
+
+.line-swatch {
+  width: 16px;
+  height: 0;
+  border-top: 3px solid;
+  flex: none;
+}
+
+.line-swatch.dashed {
+  border-top-style: dashed;
+  border-top-width: 2px;
+}
+
+.toggle-all .btn-small {
+  min-height: 28px;
+  font-size: 0.75rem;
 }
 
 .chart-block {

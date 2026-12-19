@@ -65,3 +65,50 @@ export function maxBuy(sellQty: number, sellPrice: number, buyPrice: number, fee
 export function alerting(pairs: Pair[]): Pair[] {
   return pairs.filter((p) => p.view?.suggestion.verdict === 'swap')
 }
+
+// ---------- the contract chart ----------
+
+export type Measure = 'stock' | 'price' | 'oi' | 'iv' | 'median'
+export const MEASURES: { key: Measure; label: string }[] = [
+  { key: 'stock', label: 'Stock price' },
+  { key: 'price', label: 'Contract price' },
+  { key: 'oi', label: 'Open interest' },
+  { key: 'iv', label: 'Implied volatility' },
+  { key: 'median', label: 'Median IV' },
+]
+
+export type Point = { time: string; value: number }
+type DailyRow = { day: string; iv: number | null; price: number | null; underlying: number | null; open_interest: number | null }
+
+export function median(values: number[]): number | null {
+  if (!values.length) return null
+  const s = [...values].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+
+/** One line per measure for one contract, from its daily rows (oldest first). IV in percent. The median
+ * IV is over all the history there is (about a year), drawn flat across the days shown. */
+export function contractLines(rows: DailyRow[], fromDay: string | null): Record<Measure, Point[]> {
+  const all = rows.filter((r) => r.iv != null).map((r) => (r.iv as number) * 100)
+  const med = median(all)
+  const shown = fromDay ? rows.filter((r) => r.day >= fromDay) : rows
+  const pick = (f: (r: DailyRow) => number | null) =>
+    shown.flatMap((r) => { const v = f(r); return v == null ? [] : [{ time: r.day, value: v }] })
+  return {
+    stock: pick((r) => r.underlying),
+    price: pick((r) => r.price),
+    oi: pick((r) => r.open_interest),
+    iv: pick((r) => (r.iv == null ? null : r.iv * 100)),
+    median: med == null ? [] : shown.map((r) => ({ time: r.day, value: med })),
+  }
+}
+
+/** The first day of a range ending today ("1M", "3M", "6M", "1Y", "ALL"). */
+export function rangeStart(range: string, today: string): string | null {
+  const months = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 }[range]
+  if (!months) return null
+  const d = new Date(`${today}T12:00:00Z`)
+  d.setUTCMonth(d.getUTCMonth() - months)
+  return d.toISOString().slice(0, 10)
+}

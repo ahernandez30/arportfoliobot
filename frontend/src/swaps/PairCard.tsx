@@ -188,7 +188,7 @@ function Settings({ pair, onSaved, onClose }: { pair: Pair; onSaved: (l: Listing
 }
 
 export default function PairCard({ pair, onSaved }: { pair: Pair; onSaved: (l: Listing) => void }) {
-  const [panel, setPanel] = useState<'none' | 'ticket' | 'charts' | 'history' | 'settings'>('none')
+  const [panel, setPanel] = useState<'none' | 'ticket' | 'charts' | 'history' | 'settings'>('charts')
   const action = useAction()
   const v = pair.view
   const toggle = (p: typeof panel) => setPanel((cur) => (cur === p ? 'none' : p))
