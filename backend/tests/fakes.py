@@ -8,7 +8,8 @@ from app.marketdata.base import Bar, Clock, DailyClose, MarketData, MarketDataEr
 class FakeMarketData(MarketData):
     def __init__(self, *, realtime: bool = True, label: str = "fake", quotes: dict | None = None,
                  closes: dict | None = None, events: list[StreamEvent] | None = None, bars: dict | None = None,
-                 expirations: dict | None = None, chains: dict | None = None, clock_state: str = "open"):
+                 expirations: dict | None = None, chains: dict | None = None, clock_state: str = "open",
+                 option_quotes: dict | None = None):
         self.realtime = realtime
         self.label = label
         self._quotes = quotes or {}
@@ -20,6 +21,8 @@ class FakeMarketData(MarketData):
         self.expirations = expirations or {}
         self.chains = chains or {}
         self.clock_state = clock_state
+        # OCC symbol -> OptionQuote, for single-contract quotes (Swaps).
+        self._option_quotes = option_quotes if option_quotes is not None else {}
         self.calls: list[tuple] = []
 
     async def quotes(self, symbols):
@@ -43,6 +46,10 @@ class FakeMarketData(MarketData):
 
     async def option_chain(self, symbol, expiration):
         return list(self.chains.get((symbol, expiration), []))
+
+    async def option_quotes(self, symbols):
+        self.calls.append(("option_quotes", tuple(symbols)))
+        return {s: self._option_quotes[s] for s in symbols if s in self._option_quotes}
 
     async def clock(self):
         return Clock(self.clock_state, "Market clock", "16:00", "postmarket")

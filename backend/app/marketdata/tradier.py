@@ -202,23 +202,22 @@ class TradierMarketData(MarketData):
 
     async def option_chain(self, symbol: str, expiration: date) -> list[OptionQuote]:
         data = await self._get(
-            "/v1/markets/options/chains", {"symbol": to_tradier(symbol), "expiration": expiration.isoformat()}
+            "/v1/markets/options/chains",
+            {"symbol": to_tradier(symbol), "expiration": expiration.isoformat(), "greeks": "true"},
         )
-        return [
-            OptionQuote(
-                symbol=o["symbol"],
-                underlying=from_tradier(o.get("underlying") or symbol),
-                option_type=o.get("option_type", ""),
-                strike=num(o.get("strike")),
-                expiration=date.fromisoformat(o.get("expiration_date") or expiration.isoformat()),
-                bid=num(o.get("bid")),
-                ask=num(o.get("ask")),
-                last=num(o.get("last")),
-                volume=num(o.get("volume")),
-                open_interest=num(o.get("open_interest")),
-            )
-            for o in as_list((data.get("options") or {}).get("option"))
-        ]
+        return [parse_option(o, symbol, expiration) for o in as_list((data.get("options") or {}).get("option"))]
+
+    async def option_quotes(self, symbols: list[str]) -> dict[str, OptionQuote]:
+        if not symbols:
+            return {}
+        data = await self._request("POST", "/v1/markets/quotes", data={"symbols": ",".join(symbols), "greeks": "true"})
+        out: dict[str, OptionQuote] = {}
+        for q in as_list((data.get("quotes") or {}).get("quote")):
+            if not q.get("option_type") or not q.get("expiration_date"):
+                continue  # not an option (or not found)
+            o = parse_option(q, q.get("underlying") or "", None)
+            out[o.symbol] = o
+        return out
 
     # ---------- market clock ----------
 
@@ -256,6 +255,29 @@ class TradierMarketData(MarketData):
             async for message in ws:
                 for event in parse_stream_message(message):
                     yield event
+
+
+def parse_option(o: dict, symbol: str, expiration: date | None) -> OptionQuote:
+    """One option from a chain or a quote answer, with its greeks when Tradier sent them."""
+    g = o.get("greeks") or {}
+    iv = num(g.get("mid_iv"))
+    return OptionQuote(
+        symbol=o["symbol"],
+        underlying=from_tradier(o.get("underlying") or symbol),
+        option_type=o.get("option_type", ""),
+        strike=num(o.get("strike")),
+        expiration=date.fromisoformat(o.get("expiration_date") or expiration.isoformat()),
+        bid=num(o.get("bid")),
+        ask=num(o.get("ask")),
+        last=num(o.get("last")),
+        volume=num(o.get("volume")),
+        open_interest=num(o.get("open_interest")),
+        iv=iv if iv else None,  # Tradier sends 0 when it has no volatility
+        delta=num(g.get("delta")),
+        theta=num(g.get("theta")),
+        vega=num(g.get("vega")),
+        gamma=num(g.get("gamma")),
+    )
 
 
 def parse_stream_message(message: str | bytes) -> list[StreamEvent]:

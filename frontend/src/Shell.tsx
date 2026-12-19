@@ -6,6 +6,7 @@ import './Shell.css'
 
 const TABS = [
   { to: '/', label: 'Dashboard', icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
+  { to: '/swaps', label: 'Swaps', icon: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7' },
   { to: '/capital', label: 'Capital Tracking', icon: 'M4 19V9M10 19V5M16 19v-7M22 19H2' },
   { to: '/accounts', label: 'Account Manager', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7' },
   { to: '/live', label: 'Live Trader', icon: 'M13 2 4 14h7l-1 8 9-12h-7z' },

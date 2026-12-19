@@ -720,3 +720,116 @@ class DataJob(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- Swaps: rotating capital between two option contracts (Rafa, 2026-12-19) ----------
+
+LEGS = ("a", "b")
+
+
+class SwapPair(Base):
+    """Two option contracts the user rotates between. Leg A is home: the contract (and count) the
+    user always comes back to. Holding A, the user sells it when it is rich against B and buys B;
+    holding B, the user sells B and buys back the same number of A, keeping what is left as cash.
+
+    `ref_qty` is the count of the other leg that swapping is measured against: while away (holding B)
+    it is home_qty of A; while home it is the B count of the last time away (or, at the start, the B
+    count the same money bought). Swapping pays when the held leg's bid buys more than that."""
+
+    __tablename__ = "swap_pairs"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'archived')", name="swap_pairs_status_check"),
+        CheckConstraint("held IN ('a', 'b')", name="swap_pairs_held_check"),
+        CheckConstraint("a_type IN ('call', 'put') AND b_type IN ('call', 'put')", name="swap_pairs_type_check"),
+        CheckConstraint("home_qty > 0 AND held_qty >= 0 AND ref_qty >= 0", name="swap_pairs_qty_check"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(10), default="active")
+    a_underlying: Mapped[str] = mapped_column(String(16))
+    a_type: Mapped[str] = mapped_column(String(4))
+    a_strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    a_expiration: Mapped[date] = mapped_column(Date)
+    a_contract: Mapped[str] = mapped_column(String(32))
+    b_underlying: Mapped[str] = mapped_column(String(16))
+    b_type: Mapped[str] = mapped_column(String(4))
+    b_strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    b_expiration: Mapped[date] = mapped_column(Date)
+    b_contract: Mapped[str] = mapped_column(String(32))
+    held: Mapped[str] = mapped_column(String(1), default="a")
+    home_qty: Mapped[int] = mapped_column(BigInteger)
+    held_qty: Mapped[int] = mapped_column(BigInteger)
+    ref_qty: Mapped[int] = mapped_column(BigInteger)
+    # Money kept from swaps (can go below zero if a return home cost more than the sale brought).
+    cash: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=Decimal("0"))
+    # What A cost per share at the start, for the overall result (optional).
+    a_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    alert_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("1000"))
+    fee_per_contract: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("0"))
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwapEvent(Base):
+    """One swap the user made: sold the held leg, bought the other."""
+
+    __tablename__ = "swap_events"
+    __table_args__ = (Index("swap_events_pair", "pair_id", "at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    from_leg: Mapped[str] = mapped_column(String(1))
+    sold_qty: Mapped[int] = mapped_column(BigInteger)
+    sold_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    bought_qty: Mapped[int] = mapped_column(BigInteger)
+    bought_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    fees: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    cash_change: Mapped[Decimal] = mapped_column(Numeric(16, 2))
+    # The pair's counts before the swap, so the last swap can be undone exactly.
+    prev_held_qty: Mapped[int] = mapped_column(BigInteger)
+    prev_ref_qty: Mapped[int] = mapped_column(BigInteger)
+    prev_home_qty: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class SwapMark(Base):
+    """A few-minute sample of a pair during the session: both legs' bid/ask and volatility, and the
+    swap edge at that moment, for the edge-over-time chart."""
+
+    __tablename__ = "swap_marks"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"), primary_key=True)
+    time: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    held: Mapped[str] = mapped_column(String(1))
+    a_bid: Mapped[float | None] = mapped_column(Float)
+    a_ask: Mapped[float | None] = mapped_column(Float)
+    b_bid: Mapped[float | None] = mapped_column(Float)
+    b_ask: Mapped[float | None] = mapped_column(Float)
+    a_iv: Mapped[float | None] = mapped_column(Float)
+    b_iv: Mapped[float | None] = mapped_column(Float)
+    edge: Mapped[float | None] = mapped_column(Float)
+
+
+class OptionIvMark(Base):
+    """One contract's implied volatility on one market day. Past days are worked out from closing
+    prices when a contract is first tracked ("close"); days the site watched live use the middle of
+    the bid and ask, the last sample of the day winning ("live")."""
+
+    __tablename__ = "option_iv_marks"
+    __table_args__ = (CheckConstraint("source IN ('close', 'live')", name="option_iv_marks_source_check"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    contract: Mapped[str] = mapped_column(String(32), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    iv: Mapped[float | None] = mapped_column(Float)
+    price: Mapped[float | None] = mapped_column(Float)
+    underlying: Mapped[float | None] = mapped_column(Float)
+    open_interest: Mapped[float | None] = mapped_column(Float)
+    volume: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(8))

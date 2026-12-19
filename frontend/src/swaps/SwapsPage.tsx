@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError } from '../api'
+import { useMe } from '../auth'
+import { alerting } from './logic'
+import NewPairForm from './NewPairForm'
+import PairCard from './PairCard'
+import type { Listing } from './types'
+import './swaps.css'
+
+const REFRESH_MS = 10_000
+
+/** Swaps: track pairs of option contracts to rotate capital between, and when to swap. */
+export default function SwapsPage() {
+  const me = useMe()
+  const [data, setData] = useState<Listing | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [archived, setArchived] = useState(false)
+
+  const load = useCallback(async () => {
+    if (document.visibilityState !== 'visible') return
+    try {
+      setData(await api<Listing>('GET', `/api/swaps${archived ? '?archived=true' : ''}`))
+      setError(null)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not load the swaps.')
+    }
+  }, [archived])
+
+  useEffect(() => {
+    void load()
+    const timer = window.setInterval(() => void load(), REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  const pairs = data?.pairs ?? []
+  const hot = alerting(pairs)
+
+  return (
+    <div className="page page-wide swaps-page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Swaps</h1>
+          <p className="muted">
+            Rotate capital between two option contracts: sell the one you hold when it is rich against the other, and come back to
+            your home contract with the same count, keeping the difference as cash. Held leg priced at the bid, the other at the ask.
+          </p>
+        </div>
+        <div className="actions">
+          <label className="check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>
+          {!adding && <button className="btn btn-primary" onClick={() => setAdding(true)}>New pair</button>}
+        </div>
+      </div>
+
+      {hot.length > 0 && (
+        <p className="msg msg-ok swap-alert" role="status">
+          {hot.map((p) => p.name).join(', ')}: past the alert — swap suggested.
+        </p>
+      )}
+      {data?.detail && <p className="msg msg-warn">{data.detail}</p>}
+      {error && <p className="msg msg-error">{error}</p>}
+
+      {adding && <NewPairForm defaultSymbol={me.settings.watchlist.default_ticker || 'TSLA'} onCancel={() => setAdding(false)} onSaved={(l) => { setData(l); setAdding(false) }} />}
+
+      {data && pairs.length === 0 && !adding && (
+        <div className="panel empty">
+          <p>No swap pairs yet. Create one: pick your home contract (A) and the contract to rotate into (B).</p>
+          <button className="btn btn-primary" onClick={() => setAdding(true)}>New pair</button>
+        </div>
+      )}
+      {pairs.map((p) => <PairCard key={p.id} pair={p} onSaved={setData} />)}
+
+      {data && pairs.length > 0 && (
+        <p className="muted small">
+          Updated {new Date(data.as_of).toLocaleTimeString('en-US', { timeStyle: 'medium' })} · refreshes every 10 seconds
+          {!data.realtime && ' · prices delayed 15 minutes (sandbox key)'} · recording a swap here does not send an order to a broker.
+        </p>
+      )}
+      {!data && !error && <p className="muted">Loading…</p>}
+    </div>
+  )
+}

@@ -67,6 +67,12 @@ class OptionQuote:
     last: float | None
     volume: float | None
     open_interest: float | None
+    # Greeks and implied volatility from the provider (Tradier: ORATS, refreshed about hourly), when sent.
+    iv: float | None = None
+    delta: float | None = None
+    theta: float | None = None
+    vega: float | None = None
+    gamma: float | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +119,10 @@ class MarketData(ABC):
     @abstractmethod
     async def option_chain(self, symbol: str, expiration: date) -> list[OptionQuote]:
         """Calls and puts for one expiration."""
+
+    async def option_quotes(self, symbols: list[str]) -> dict[str, OptionQuote]:
+        """Quotes for option contracts by OCC symbol (e.g. TSLA280121C00500000). Unknown ones are left out."""
+        raise MarketDataError("This data provider cannot quote single option contracts.", status=409)
 
     @abstractmethod
     async def clock(self) -> Clock:
