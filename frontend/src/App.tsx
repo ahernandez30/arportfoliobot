@@ -16,6 +16,7 @@ const LiveTraderPage = lazy(() => import('./live/LiveTraderPage'))
 const MasterChartPage = lazy(() => import('./master/MasterChartPage'))
 const BacktestPage = lazy(() => import('./backtest/BacktestPage'))
 const SwapsPage = lazy(() => import('./swaps/SwapsPage'))
+const FundamentalsPage = lazy(() => import('./fundamentals/FundamentalsPage'))
 
 function SignedIn() {
   const { me, loading } = useAuth()
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="charts" element={<ChartsPage />} />
             <Route path="master" element={<MasterChartPage />} />
             <Route path="backtest" element={<BacktestPage />} />
+            <Route path="fundamentals" element={<FundamentalsPage />} />
             <Route path="option-charts" element={<SwapsPage />} />
             <Route path="swaps" element={<Navigate to="/option-charts" replace />} />
             <Route path="config" element={<Navigate to="/config/profile" replace />} />

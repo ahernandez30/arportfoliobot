@@ -10,6 +10,10 @@ PROVIDERS = {
     "tradier": "Tradier (live account)",
     "tradier_sandbox": "Tradier (sandbox / practice)",
     "databento": "Databento",
+    # Fundamentals tab: news, analyst ratings, earnings, key numbers, filings and insider trades.
+    "finnhub": "Finnhub (fundamentals and news)",
+    # Fundamentals tab: plain-English summaries, bullish/bearish reads and future events from the news.
+    "anthropic": "Claude API (summaries)",
 }
 
 

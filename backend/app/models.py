@@ -882,3 +882,62 @@ class Holding(Base):
     label: Mapped[str] = mapped_column(String(80), default="")  # e.g. "Tradier cash", "Bank"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- Fundamentals: periodic research on the watchlist tickers (Rafa, 2026-12-19) ----------
+
+
+class FundamentalsConfig(Base):
+    """How often the fundamentals search runs for a user, and how the last run went."""
+
+    __tablename__ = "fundamentals_config"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    interval_minutes: Mapped[int] = mapped_column(BigInteger, default=60)  # Rafa: every hour, in market hours
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_result: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class FundamentalItem(Base):
+    """One thing found about a ticker: a news story, an analyst rating change, an earnings result or date,
+    a filing, an insider trade, or a future event (a launch, a sales event, a conference) read out of the
+    news. `summary` and `sentiment` come from Claude when the user has a Claude API key."""
+
+    __tablename__ = "fundamental_items"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "source_key", name="fundamental_items_unique"),
+        Index("fundamental_items_user_time", "user_id", "published_at"),
+        CheckConstraint("kind IN ('news', 'rating', 'earnings', 'filing', 'insider', 'event')", name="fundamental_items_kind_check"),
+        CheckConstraint("sentiment IS NULL OR sentiment IN ('bullish', 'bearish', 'neutral')", name="fundamental_items_sentiment_check"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    source_key: Mapped[str] = mapped_column(String(200))  # the provider's id, so an item is stored once
+    title: Mapped[str] = mapped_column(String(400))
+    body: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    source: Mapped[str] = mapped_column(String(80), default="")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    event_date: Mapped[date | None] = mapped_column(Date)  # earnings dates and future events
+    data: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    sentiment: Mapped[str | None] = mapped_column(String(8))
+    importance: Mapped[int | None] = mapped_column(BigInteger)  # 1 (minor) to 5 (moves the stock)
+    summarized: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FundamentalSnapshot(Base):
+    """The latest key numbers for a ticker: valuation and growth, analyst consensus and targets, the next
+    and last earnings. Replaced on every run."""
+
+    __tablename__ = "fundamental_snapshots"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
