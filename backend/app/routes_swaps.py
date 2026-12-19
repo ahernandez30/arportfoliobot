@@ -1,4 +1,5 @@
-"""Swaps tab: option pairs to rotate capital between (see app.swaps for the method).
+"""Swaps tab: groups of two to five option contracts to rotate capital between, one of them the user's
+Real Position (see app.swaps for the method).
 
 Every lookup is by the signed-in user, so another user's pair answers 404 like one that does not exist.
 Swaps recorded here are the user's own record of what they did; nothing here sends a broker order.
@@ -19,15 +20,16 @@ from app.inputs import Strict
 from app.marketdata import service
 from app.marketdata.bars import NY
 from app.marketdata.base import MarketData, MarketDataError
-from app.models import SwapPair, User
+from app.models import LEG_KEYS, SwapLeg, SwapPair, User
 from app.routes_market import _symbol
 from app.user_settings import SYMBOL_RE
 
 router = APIRouter()
 
-NOT_FOUND = "That swap pair was not found. It may have been deleted."
+NOT_FOUND = "That swap group was not found. It may have been deleted."
 MAX_QTY = 100_000
-QUOTE_TTL = 4  # seconds the pair quotes are reused across refreshes
+QUOTE_TTL = 4  # seconds the group quotes are reused across refreshes
+MAX_LEGS = len(LEG_KEYS)
 
 
 class LegIn(Strict):
@@ -35,6 +37,7 @@ class LegIn(Strict):
     option_type: Literal["call", "put"]
     strike: Decimal = Field(gt=0, le=Decimal("1000000"), decimal_places=3)
     expiration: date
+    ref_qty: int | None = Field(None, ge=0, le=MAX_QTY)  # blank: the same money as the home position
 
     @field_validator("underlying", mode="before")
     @classmethod
@@ -55,47 +58,59 @@ class LegIn(Strict):
     def contract(self) -> str:
         return swaps.occ_symbol(self.underlying, self.expiration, self.option_type, self.strike)
 
+    def label(self) -> str:
+        return swaps.contract_label(self.underlying, self.option_type, float(self.strike), self.expiration)
 
-class NewPair(Strict):
+
+class NewGroup(Strict):
+    """Two to five contracts. `real` and `home` are positions in the list (0 = the first)."""
+
     name: str = Field("", max_length=80)
-    a: LegIn
-    b: LegIn
+    legs: list[LegIn] = Field(min_length=2, max_length=MAX_LEGS)
+    real: int = Field(0, ge=0, lt=MAX_LEGS)
+    home: int = Field(0, ge=0, lt=MAX_LEGS)
     home_qty: int = Field(gt=0, le=MAX_QTY)
-    held: Literal["a", "b"] = "a"
-    held_qty: int | None = Field(None, gt=0, le=MAX_QTY)  # needed when starting away (holding B)
-    ref_qty: int | None = Field(None, ge=0, le=MAX_QTY)
-    a_cost: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
+    held_qty: int | None = Field(None, gt=0, le=MAX_QTY)  # needed when the real position is not home
+    home_cost: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
     alert_usd: Decimal = Field(Decimal("1000"), gt=0, le=Decimal("100000000"), decimal_places=2)
     fee_per_contract: Decimal = Field(Decimal("0"), ge=0, le=Decimal("50"), decimal_places=2)
     note: str = Field("", max_length=300)
 
     @model_validator(mode="after")
     def _legs(self):
-        if self.a.contract() == self.b.contract():
-            raise ValueError("pick two different contracts")
-        if self.held == "b" and self.held_qty is None:
-            raise ValueError("say how many of B you hold")
+        if len({lg.contract() for lg in self.legs}) != len(self.legs):
+            raise ValueError("the same contract is in the list twice")
+        if self.real >= len(self.legs) or self.home >= len(self.legs):
+            raise ValueError("the real position and home must be contracts in the list")
+        if self.real != self.home and self.held_qty is None:
+            raise ValueError("say how many of the real position you hold")
         return self
 
 
-class PairEdit(Strict):
+class GroupEdit(Strict):
     name: str | None = Field(None, max_length=80)
     status: Literal["active", "archived"] | None = None
-    home_qty: int | None = Field(None, gt=0, le=MAX_QTY)
-    held: Literal["a", "b"] | None = None
+    held: Literal["a", "b", "c", "d", "e"] | None = None  # the real position
     held_qty: int | None = Field(None, ge=0, le=MAX_QTY)
-    ref_qty: int | None = Field(None, ge=0, le=MAX_QTY)
+    home: Literal["a", "b", "c", "d", "e"] | None = None
+    home_qty: int | None = Field(None, gt=0, le=MAX_QTY)
     cash: Decimal | None = Field(None, ge=Decimal("-100000000"), le=Decimal("100000000"), decimal_places=2)
-    a_cost: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
+    home_cost: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
     alert_usd: Decimal | None = Field(None, gt=0, le=Decimal("100000000"), decimal_places=2)
     fee_per_contract: Decimal | None = Field(None, ge=0, le=Decimal("50"), decimal_places=2)
     note: str | None = Field(None, max_length=300)
 
 
-class SwapIn(Strict):
-    """A swap the user made. Prices default to the live bid (sold) and ask (bought); the count
-    bought defaults to the suggestion (as many as the money buys going away, home_qty going home)."""
+class LegEdit(Strict):
+    ref_qty: int = Field(ge=0, le=MAX_QTY)
 
+
+class SwapIn(Strict):
+    """A swap the user made, from the real position into `to_leg`. Prices default to the live bid (sold)
+    and ask (bought); the count bought to the suggestion (as many as the money buys, or back to the home
+    count going home)."""
+
+    to_leg: Literal["a", "b", "c", "d", "e"]
     sell_price: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
     buy_price: Decimal | None = Field(None, gt=0, le=Decimal("100000"), decimal_places=4)
     buy_qty: int | None = Field(None, gt=0, le=MAX_QTY)
@@ -106,43 +121,62 @@ def _provider(db: Session, user: User) -> MarketData | None:
     return routes_market.providers.get(db, user.id)
 
 
-async def _quotes(user_id: int, md: MarketData, ps: list[SwapPair]) -> tuple[dict, dict]:
-    key = (user_id, "swap-quotes", tuple(sorted({c for p in ps for c in (p.a_contract, p.b_contract)})))
+async def _quotes(user_id: int, md: MarketData, all_legs: list[SwapLeg]) -> tuple[dict, dict]:
+    key = (user_id, "swap-quotes", tuple(sorted({lg.contract for lg in all_legs})))
     hit = routes_market.cache.get(key)
     if hit is not None:
         return hit
-    got = await swaps_service.fetch_quotes(md, ps)
+    got = await swaps_service.fetch_quotes(md, all_legs)
     routes_market.cache.put(key, got, QUOTE_TTL)
     return got
 
 
 async def _listing(db: Session, user: User, archived: bool = False) -> dict:
     ps = swaps_service.pairs(db, user.id, include_archived=archived)
+    by_pair = swaps_service.legs(db, user.id, [p.id for p in ps])
     md = _provider(db, user)
     detail = None if md else service.NO_KEY
     oq: dict = {}
     uq: dict = {}
-    active = [p for p in ps if p.status == "active"]
-    if md and active:
+    active_legs = [lg for p in ps if p.status == "active" for lg in by_pair[p.id]]
+    if md and active_legs:
         try:
-            oq, uq = await _quotes(user.id, md, active)
+            oq, uq = await _quotes(user.id, md, active_legs)
         except MarketDataError as exc:
             detail = str(exc)
-    hist = swaps_service.iv_history(db, user.id, [c for p in ps for c in (p.a_contract, p.b_contract)])
+    hist = swaps_service.iv_history(db, user.id, [lg.contract for ls in by_pair.values() for lg in ls])
     now = datetime.now(NY)
     out = []
     for p in ps:
-        row = swaps_service.pair_dict(p, swaps_service.events(db, user.id, p.id))
-        row["view"] = swaps.clean(swaps_service.analyse(p, oq, uq, hist, now)) if p.status == "active" else None
+        ls = by_pair[p.id]
+        row = swaps_service.pair_dict(p, ls, swaps_service.events(db, user.id, p.id))
+        row["view"] = swaps.clean(swaps_service.analyse(p, ls, oq, uq, hist, now)) if p.status == "active" else None
         out.append(row)
-    return {"as_of": now.isoformat(), "realtime": bool(md and md.realtime), "detail": detail, "pairs": out}
+    return {"as_of": now.isoformat(), "realtime": bool(md and md.realtime), "detail": detail, "pairs": out,
+            "max_legs": MAX_LEGS}
 
 
-def _own(db: Session, user: User, pair_id: int) -> SwapPair:
+def _own(db: Session, user: User, pair_id: int) -> tuple[SwapPair, list[SwapLeg]]:
     p = swaps_service.pair(db, user.id, pair_id)
     if p is None:
         raise HTTPException(404, NOT_FOUND)
-    return p
+    return p, swaps_service.legs(db, user.id, [p.id])[p.id]
+
+
+async def _check_listed(md: MarketData, ls: list[LegIn]) -> dict:
+    try:
+        oq = await md.option_quotes([lg.contract() for lg in ls])
+    except MarketDataError as exc:
+        raise HTTPException(exc.status, str(exc))
+    for lg in ls:
+        if lg.contract() not in oq:
+            raise HTTPException(422, f"{lg.label()} is not a listed contract. Pick a strike and expiration from the chain.")
+    return oq
+
+
+def _same_money(home_qty: int, home_px: float, other_ask: float | None) -> int:
+    """How many of another contract the home position's money buys at its ask."""
+    return swaps.floor_div(home_qty * home_px, other_ask) if other_ask else 0
 
 
 @router.get("/api/swaps")
@@ -151,112 +185,159 @@ async def list_pairs(archived: bool = False, user: User = Depends(current_user),
 
 
 @router.post("/api/swaps")
-async def create_pair(body: NewPair, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+async def create_group(body: NewGroup, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     md = _provider(db, user)
     if md is None:
         raise HTTPException(409, service.NO_KEY)
-    contracts = {"a": body.a.contract(), "b": body.b.contract()}
-    try:
-        oq = await md.option_quotes(list(contracts.values()))
-    except MarketDataError as exc:
-        raise HTTPException(exc.status, str(exc))
-    for leg, c in contracts.items():
-        if c not in oq:
-            info = getattr(body, leg)
-            raise HTTPException(422, f"{swaps.contract_label(info.underlying, info.option_type, float(info.strike), info.expiration)}"
-                                     f" is not a listed contract. Pick a strike and expiration from the chain.")
-    held_qty = body.home_qty if body.held == "a" else body.held_qty
-    ref_qty = body.ref_qty
-    if ref_qty is None:
-        if body.held == "b":
-            ref_qty = body.home_qty
-        else:
-            # The same money in B: what selling the home position now would buy.
-            a, b = oq[contracts["a"]], oq[contracts["b"]]
-            a_px = float(body.a_cost) if body.a_cost else (a.bid or swaps.mid_price(a.bid, a.ask, a.last) or 0)
-            ref_qty = swaps.floor_div(body.home_qty * a_px, b.ask) if b.ask else 0
-    p = SwapPair(
-        user_id=user.id, name=body.name.strip() or f"{body.a.underlying} / {body.b.underlying}", status="active",
-        held=body.held, home_qty=body.home_qty, held_qty=held_qty, ref_qty=ref_qty, cash=Decimal("0"),
-        a_cost=body.a_cost, alert_usd=body.alert_usd, fee_per_contract=body.fee_per_contract, note=body.note,
-        **{f"{leg}_{k}": v for leg in ("a", "b") for k, v in (
-            ("underlying", getattr(body, leg).underlying), ("type", getattr(body, leg).option_type),
-            ("strike", getattr(body, leg).strike), ("expiration", getattr(body, leg).expiration),
-            ("contract", contracts[leg]))},
-    )
+    oq = await _check_listed(md, body.legs)
+    keys = LEG_KEYS[: len(body.legs)]
+    home = oq[body.legs[body.home].contract()]
+    home_px = float(body.home_cost) if body.home_cost else (home.bid or swaps.mid_price(home.bid, home.ask, home.last) or 0)
+    p = SwapPair(user_id=user.id, name=body.name.strip() or " / ".join(dict.fromkeys(lg.underlying for lg in body.legs)),
+                 status="active", home=keys[body.home], held=keys[body.real], home_qty=body.home_qty,
+                 held_qty=body.home_qty if body.real == body.home else body.held_qty, cash=Decimal("0"),
+                 home_cost=body.home_cost, alert_usd=body.alert_usd, fee_per_contract=body.fee_per_contract,
+                 note=body.note)
     db.add(p)
     db.flush()
+    ls = []
+    for i, (key, lg) in enumerate(zip(keys, body.legs)):
+        ref = lg.ref_qty if lg.ref_qty is not None else (0 if i == body.home else _same_money(body.home_qty, home_px, oq[lg.contract()].ask))
+        ls.append(SwapLeg(user_id=user.id, pair_id=p.id, key=key, underlying=lg.underlying, option_type=lg.option_type,
+                          strike=lg.strike, expiration=lg.expiration, contract=lg.contract(), ref_qty=ref))
+    db.add_all(ls)
+    db.flush()
     # Past volatility from closing prices, so the statistics are there from the first look.
-    hist = swaps_service.iv_history(db, user.id, list(contracts.values()))
-    for leg_info in swaps_service.legs_of(p).values():
-        if swaps_service.needs_backfill(hist.get(leg_info["contract"], [])):
-            await swaps_service.backfill(db, user.id, md, leg_info)
+    await swaps_service.backfill_missing(db, user.id, md, ls)
     db.commit()
     return await _listing(db, user)
 
 
 @router.patch("/api/swaps/{pair_id}")
-async def edit_pair(pair_id: int, body: PairEdit, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    p = _own(db, user, pair_id)
-    for k, v in body.model_dump(exclude_unset=True).items():
-        if v is None and k not in ("a_cost",):
+async def edit_group(pair_id: int, body: GroupEdit, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    p, ls = _own(db, user, pair_id)
+    keys = {lg.key for lg in ls}
+    changes = body.model_dump(exclude_unset=True)
+    for k in ("held", "home"):
+        if changes.get(k) is not None and changes[k] not in keys:
+            raise HTTPException(422, "That contract is not in this group.")
+    for k, v in changes.items():
+        if v is None and k != "home_cost":
             continue
         setattr(p, k, v.strip() if isinstance(v, str) and k == "name" else v)
     if not p.name:
-        p.name = f"{p.a_underlying} / {p.b_underlying}"
+        p.name = " / ".join(dict.fromkeys(lg.underlying for lg in ls))
     p.updated_at = datetime.now(timezone.utc)
     db.commit()
     return await _listing(db, user)
 
 
 @router.delete("/api/swaps/{pair_id}")
-async def delete_pair(pair_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    db.delete(_own(db, user, pair_id))
+async def delete_group(pair_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    p, _ = _own(db, user, pair_id)
+    db.delete(p)
+    db.commit()
+    return await _listing(db, user)
+
+
+@router.post("/api/swaps/{pair_id}/legs")
+async def add_leg(pair_id: int, body: LegIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    p, ls = _own(db, user, pair_id)
+    key = swaps_service.free_key([lg.key for lg in ls])
+    if key is None:
+        raise HTTPException(409, f"A group holds at most {MAX_LEGS} contracts. Remove one first.")
+    if body.contract() in {lg.contract for lg in ls}:
+        raise HTTPException(409, "That contract is already in this group.")
+    md = _provider(db, user)
+    if md is None:
+        raise HTTPException(409, service.NO_KEY)
+    oq = await _check_listed(md, [body])
+    ref = body.ref_qty
+    if ref is None:
+        home = next(lg for lg in ls if lg.key == p.home)
+        hq = (await md.option_quotes([home.contract])).get(home.contract)
+        home_px = float(p.home_cost) if p.home_cost else ((hq.bid if hq else None) or 0)
+        ref = _same_money(int(p.home_qty), home_px, oq[body.contract()].ask)
+    lg = SwapLeg(user_id=user.id, pair_id=p.id, key=key, underlying=body.underlying, option_type=body.option_type,
+                 strike=body.strike, expiration=body.expiration, contract=body.contract(), ref_qty=ref)
+    db.add(lg)
+    db.flush()
+    await swaps_service.backfill_missing(db, user.id, md, [lg])
+    db.commit()
+    return await _listing(db, user)
+
+
+@router.patch("/api/swaps/{pair_id}/legs/{key}")
+async def edit_leg(pair_id: int, key: str, body: LegEdit, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    p, ls = _own(db, user, pair_id)
+    lg = next((x for x in ls if x.key == key), None)
+    if lg is None:
+        raise HTTPException(404, "That contract is not in this group.")
+    lg.ref_qty = body.ref_qty
+    db.commit()
+    return await _listing(db, user)
+
+
+@router.delete("/api/swaps/{pair_id}/legs/{key}")
+async def remove_leg(pair_id: int, key: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    p, ls = _own(db, user, pair_id)
+    lg = next((x for x in ls if x.key == key), None)
+    if lg is None:
+        raise HTTPException(404, "That contract is not in this group.")
+    if key == p.held:
+        raise HTTPException(409, "That is your real position. Mark another contract as the real position first.")
+    if key == p.home:
+        raise HTTPException(409, "That is your home contract. Make another contract home first.")
+    if len(ls) <= 2:
+        raise HTTPException(409, "A group needs at least two contracts.")
+    db.delete(lg)
     db.commit()
     return await _listing(db, user)
 
 
 @router.post("/api/swaps/{pair_id}/swap")
 async def record_swap(pair_id: int, body: SwapIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    p = _own(db, user, pair_id)
+    p, ls = _own(db, user, pair_id)
     if p.status != "active":
-        raise HTTPException(409, "This pair is archived. Make it active first.")
+        raise HTTPException(409, "This group is archived. Make it active first.")
+    if body.to_leg == p.held or body.to_leg not in {lg.key for lg in ls}:
+        raise HTTPException(422, "Pick another contract of this group to swap into.")
     if p.held_qty <= 0:
-        raise HTTPException(409, "You hold none of the current leg. Set how many you hold first.")
+        raise HTTPException(409, "You hold none of the real position. Set how many you hold first.")
     sell, buy, qty = body.sell_price, body.buy_price, body.buy_qty
     if sell is None or buy is None or qty is None:
         md = _provider(db, user)
         if md is None:
             raise HTTPException(409, "Without a market data key, type the prices and the count bought.")
         try:
-            oq, uq = await swaps_service.fetch_quotes(md, [p])
+            oq, uq = await swaps_service.fetch_quotes(md, ls)
         except MarketDataError as exc:
             raise HTTPException(exc.status, str(exc))
-        view = swaps_service.analyse(p, oq, uq, {}, datetime.now(NY))
-        t = view["ticket"]
+        view = swaps_service.analyse(p, ls, oq, uq, {}, datetime.now(NY))
+        t = next(x["ticket"] for x in view["targets"] if x["leg"] == body.to_leg)
         if sell is None:
             if t["sell_price"] is None:
-                raise HTTPException(409, "No bid for the contract you hold right now. Type the price you sold at.")
+                raise HTTPException(409, "No bid for your real position right now. Type the price you sold at.")
             sell = Decimal(str(t["sell_price"]))
         if buy is None:
             if t["buy_price"] is None:
-                raise HTTPException(409, "No ask for the other contract right now. Type the price you bought at.")
+                raise HTTPException(409, "No ask for that contract right now. Type the price you bought at.")
             buy = Decimal(str(t["buy_price"]))
         if qty is None:
             fee = Decimal(p.fee_per_contract)
             proceeds = Decimal(p.held_qty) * sell * swaps.MULT - fee * p.held_qty
-            qty = int(p.home_qty) if p.held == "b" else int(proceeds // (buy * swaps.MULT + fee))
+            qty = int(p.home_qty) if body.to_leg == p.home else int(proceeds // (buy * swaps.MULT + fee))
             if qty <= 0:
-                raise HTTPException(409, "The sale would not buy even one of the other contract.")
-    swaps_service.apply_swap(db, p, sell, buy, qty, datetime.now(timezone.utc), body.note)
+                raise HTTPException(409, "The sale would not buy even one of that contract.")
+    swaps_service.apply_swap(db, p, ls, body.to_leg, sell, buy, qty, datetime.now(timezone.utc), body.note)
     db.commit()
     return await _listing(db, user)
 
 
 @router.post("/api/swaps/{pair_id}/undo")
 async def undo_swap(pair_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    p = _own(db, user, pair_id)
-    if not swaps_service.undo_last(db, p):
+    p, ls = _own(db, user, pair_id)
+    if not swaps_service.undo_last(db, p, ls):
         raise HTTPException(409, "There is no swap to undo.")
     db.commit()
     return await _listing(db, user)
@@ -264,25 +345,26 @@ async def undo_swap(pair_id: int, user: User = Depends(current_user), db: Sessio
 
 @router.post("/api/swaps/{pair_id}/backfill")
 async def refresh_history(pair_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    p = _own(db, user, pair_id)
+    p, ls = _own(db, user, pair_id)
     md = _provider(db, user)
     if md is None:
         raise HTTPException(409, service.NO_KEY)
     n = 0
-    for leg_info in swaps_service.legs_of(p).values():
-        n += await swaps_service.backfill(db, user.id, md, leg_info)
+    for lg in ls:
+        n += await swaps_service.backfill(db, user.id, md, swaps_service.leg_info(lg))
     db.commit()
     return {"days": n}
 
 
 @router.get("/api/swaps/{pair_id}/history")
-def pair_history(pair_id: int, days: int = Query(30, ge=1, le=400), user: User = Depends(current_user),
-                 db: Session = Depends(get_db)) -> dict:
-    """The swap edge through the session (samples every few minutes) and each leg's daily volatility."""
-    p = _own(db, user, pair_id)
+def group_history(pair_id: int, days: int = Query(30, ge=1, le=400), user: User = Depends(current_user),
+                  db: Session = Depends(get_db)) -> dict:
+    """The swap edge from the real position into each other contract through the session (samples every
+    few minutes), and every contract's daily stock price, price, open interest and volatility."""
+    p, ls = _own(db, user, pair_id)
     since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
     ms = swaps_service.marks(db, user.id, p.id, since)
-    hist = swaps_service.iv_history(db, user.id, [p.a_contract, p.b_contract])
+    hist = swaps_service.iv_history(db, user.id, [lg.contract for lg in ls])
     start = datetime.now(NY).date() - timedelta(days=400)
 
     def daily(c: str) -> list[dict]:
@@ -290,10 +372,10 @@ def pair_history(pair_id: int, days: int = Query(30, ge=1, le=400), user: User =
                  "open_interest": m.open_interest, "source": m.source} for m in hist.get(c, []) if m.day >= start]
 
     return swaps.clean({
-        "marks": [{"time": m.time, "held": m.held, "edge": m.edge, "a_bid": m.a_bid, "a_ask": m.a_ask,
-                   "b_bid": m.b_bid, "b_ask": m.b_ask, "a_iv": m.a_iv, "b_iv": m.b_iv} for m in ms],
-        "iv": {"a": daily(p.a_contract), "b": daily(p.b_contract)},
-        "events": [{"at": e.at.isoformat(), "from_leg": e.from_leg} for e in swaps_service.events(db, user.id, p.id)],
+        "marks": [{"time": m.time, "held": m.held, "legs": m.legs} for m in ms],
+        "iv": {lg.key: daily(lg.contract) for lg in ls},
+        "events": [{"at": e.at.isoformat(), "from_leg": e.from_leg, "to_leg": e.to_leg}
+                   for e in swaps_service.events(db, user.id, p.id)],
     })
 
 

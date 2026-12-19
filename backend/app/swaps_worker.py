@@ -1,5 +1,5 @@
 """Worker job for the Swaps tab: every few minutes during the regular session, price every active
-pair with its owner's key, store a mark for the edge-over-time chart and today's volatility for each
+group with its owner's key, store a mark for the edge-over-time chart and today's volatility for each
 contract, and fill in past volatility for contracts that have none yet."""
 import asyncio
 import logging
@@ -34,40 +34,27 @@ async def mark_user(engine: Engine, providers: ProviderCache, user_id: int, now_
         ps = swaps_service.pairs(db, user_id)
         if not ps:
             return 0
-        hist = swaps_service.iv_history(db, user_id, [c for p in ps for c in (p.a_contract, p.b_contract)])
-        for p in ps:
-            for leg in swaps_service.legs_of(p).values():
-                c = leg["contract"]
-                if c not in backfilled and swaps_service.needs_backfill(hist.get(c, [])):
-                    backfilled.add(c)  # once per contract per worker run, even if Tradier has nothing
-                    await swaps_service.backfill(db, user_id, md, leg)
+        by_pair = swaps_service.legs(db, user_id, [p.id for p in ps])
+        all_legs = [lg for ls in by_pair.values() for lg in ls]
+        await swaps_service.backfill_missing(db, user_id, md, all_legs, skip=backfilled)
         db.commit()
         if not in_session(now_ny):
             return 0
-        oq, uq = await swaps_service.fetch_quotes(md, ps)
-        hist = swaps_service.iv_history(db, user_id, [c for p in ps for c in (p.a_contract, p.b_contract)])
+        oq, uq = await swaps_service.fetch_quotes(md, all_legs)
+        hist = swaps_service.iv_history(db, user_id, [lg.contract for lg in all_legs])
         epoch = int(now_ny.timestamp()) // 60 * 60
         today = now_ny.date()
         saved = set()
         for p in ps:
-            view = swaps_service.analyse(p, oq, uq, hist, now_ny)
+            view = swaps_service.analyse(p, by_pair[p.id], oq, uq, hist, now_ny)
             swaps_service.save_pair_mark(db, p, view, epoch)
-            for leg_key in ("a", "b"):
-                leg = view["legs"][leg_key]
+            for leg in view["legs"].values():
                 if leg["contract"] in saved or not leg["found"]:
                     continue
                 saved.add(leg["contract"])
-                swaps_service.save_live_mark(db, user_id, leg["contract"], today, _LegView(leg))
+                swaps_service.save_live_mark(db, user_id, leg["contract"], today, leg)
         db.commit()
         return len(ps)
-
-
-class _LegView:
-    """The few leg fields save_live_mark reads, from the dict form."""
-
-    def __init__(self, d: dict):
-        self.iv, self.mid, self.under_price = d["iv"], d["mid"], d["under_price"]
-        self.open_interest, self.volume = d["open_interest"], d["volume"]
 
 
 async def run_once(engine: Engine, providers: ProviderCache, backfilled: set[str], now_ny: datetime | None = None) -> int:

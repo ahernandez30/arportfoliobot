@@ -1,6 +1,6 @@
 /** Shapes returned by /api/swaps (see backend app/swaps.py for what each number means). */
 
-export type LegKey = 'a' | 'b'
+export type LegKey = 'a' | 'b' | 'c' | 'd' | 'e'
 export type OptionType = 'call' | 'put'
 
 export type IvStats = {
@@ -51,7 +51,7 @@ export type LegView = {
 }
 
 export type Ticket = {
-  direction: 'away' | 'home'
+  direction: 'away' | 'home' | 'across'
   sell_leg: LegKey
   sell_qty: number
   sell_price: number | null
@@ -73,19 +73,24 @@ export type Ticket = {
 export type Reason = { tone: 'good' | 'bad' | 'warn' | 'info'; text: string }
 export type Suggestion = { verdict: 'swap' | 'close' | 'hold' | 'no_data'; title: string; score: number; reasons: Reason[] }
 
+export type Target = { leg: LegKey; ticket: Ticket; suggestion: Suggestion }
+
 export type PairView = {
-  legs: Record<LegKey, LegView>
-  ticket: Ticket
-  suggestion: Suggestion
+  legs: Partial<Record<LegKey, LegView>>
+  targets: Target[]
+  best: LegKey | null
   position: { held_value_bid: number | null; held_value_mid: number | null; cash: number; total_bid: number | null; cost: number | null; result: number | null }
 }
 
-export type LegInfo = { contract: string; underlying: string; option_type: OptionType; strike: number; expiration: string }
+export type LegInfo = { key: LegKey; contract: string; underlying: string; option_type: OptionType; strike: number; expiration: string; ref_qty: number; label: string }
 
 export type SwapEventRow = {
   id: number
   at: string
   from_leg: LegKey
+  to_leg: LegKey
+  from_label: string
+  to_label: string
   sold_qty: number
   sold_price: number
   bought_qty: number
@@ -95,28 +100,28 @@ export type SwapEventRow = {
   note: string
 }
 
+/** A swap group: two to five contracts, one of them the Real Position (`held`). */
 export type Pair = {
   id: number
   name: string
   status: 'active' | 'archived'
+  home: LegKey
   held: LegKey
   home_qty: number
   held_qty: number
-  ref_qty: number
   cash: number
-  a_cost: number | null
+  home_cost: number | null
   alert_usd: number
   fee_per_contract: number
   note: string
   created_at: string | null
-  a: LegInfo
-  b: LegInfo
+  legs: LegInfo[]
   swaps: number
   events: SwapEventRow[]
   view: PairView | null
 }
 
-export type Listing = { as_of: string; realtime: boolean; detail: string | null; pairs: Pair[] }
+export type Listing = { as_of: string; realtime: boolean; detail: string | null; pairs: Pair[]; max_legs: number }
 
 export type Candidate = {
   contract: string
@@ -148,8 +153,10 @@ export type Candidates = {
   realtime: boolean
 }
 
+export type DailyRow = { day: string; iv: number | null; price: number | null; underlying: number | null; open_interest: number | null; source: 'close' | 'live' }
+
 export type History = {
-  marks: { time: number; held: LegKey; edge: number | null; a_bid: number | null; a_ask: number | null; b_bid: number | null; b_ask: number | null; a_iv: number | null; b_iv: number | null }[]
-  iv: Record<LegKey, { day: string; iv: number | null; price: number | null; underlying: number | null; open_interest: number | null; source: 'close' | 'live' }[]>
-  events: { at: string; from_leg: LegKey }[]
+  marks: { time: number; held: LegKey; legs: Partial<Record<LegKey, { bid: number | null; ask: number | null; iv: number | null; edge: number | null }>> }[]
+  iv: Partial<Record<LegKey, DailyRow[]>>
+  events: { at: string; from_leg: LegKey; to_leg: LegKey }[]
 }

@@ -1,4 +1,4 @@
-"""Swaps: rotating capital between two option contracts (Rafa, 2026-12-19).
+"""Swaps: rotating capital between option contracts (Rafa, 2026-12-19).
 
 The method (from the Capital Rotation tab of the Tesla site): hold N contracts of A ("home"). When A
 is rich against B, sell A at the bid and buy B at the ask. Later, when B is rich against A, sell B and
@@ -14,6 +14,9 @@ and the other at its ASK (what buying costs), so the spread is already paid in e
 `ref_qty` is the count of the other contract the swap is measured against (see models.SwapPair).
 A positive edge means swapping now buys more of the other contract than the reference, or (going
 home) leaves cash over after buying back all N of A.
+
+A group holds up to five contracts. The one held now is the Real Position; the edge is worked out from
+it into each of the others, and the best of them is the suggestion.
 
 Out-of-the-money options are all extrinsic value, and most of that is implied volatility, so each
 leg's volatility is tracked against its own history (now, average, high, low, rank, percentile).
@@ -231,9 +234,9 @@ def floor_div(a: float, b: float) -> int:
 
 @dataclass
 class Ticket:
-    """What swapping right now would do."""
+    """What swapping the real position into one other contract right now would do."""
 
-    direction: str  # "away" (A -> B) or "home" (B -> A)
+    direction: str  # "away" (home -> other), "home" (other -> home) or "across" (between two others)
     sell_leg: str
     sell_qty: int
     sell_price: float | None
@@ -244,19 +247,23 @@ class Ticket:
     ref_cost: float | None  # buying the reference count, with fees
     edge: float | None  # proceeds - ref_cost
     edge_pct: float | None  # of the held position's value at the bid
-    max_qty: int | None  # most of the other leg the proceeds buy
+    max_qty: int | None  # most of the other contract the proceeds buy
     extra_qty: int | None  # max_qty - ref_qty
-    suggested_qty: int | None  # away: as many as the money buys; home: back to home_qty
+    suggested_qty: int | None  # as many as the money buys; going home: back to home_qty
     suggested_cash: float | None  # cash change with the suggested count
     breakeven_ratio: float | None  # held bid / other ask at which the edge is zero
     ratio_now: float | None
 
 
-def ticket(held: str, held_qty: int, ref_qty: int, home_qty: int, held_bid: float | None, other_ask: float | None,
-           fee: float) -> Ticket:
-    away = held == "a"
-    sell, buy = ("a", "b") if away else ("b", "a")
-    t = Ticket("away" if away else "home", sell, held_qty, held_bid, buy, other_ask, None, ref_qty, None, None, None,
+def direction_of(held: str, target: str, home: str) -> str:
+    if target == home:
+        return "home"
+    return "away" if held == home else "across"
+
+
+def ticket(direction: str, sell_leg: str, buy_leg: str, held_qty: int, ref_qty: int, home_qty: int,
+           held_bid: float | None, other_ask: float | None, fee: float) -> Ticket:
+    t = Ticket(direction, sell_leg, held_qty, held_bid, buy_leg, other_ask, None, ref_qty, None, None, None,
                None, None, None, None, None, None)
     if held_bid is None or other_ask is None or other_ask <= 0 or held_qty <= 0:
         return t
@@ -267,10 +274,9 @@ def ticket(held: str, held_qty: int, ref_qty: int, home_qty: int, held_bid: floa
     t.edge_pct = t.edge / value * 100 if value else None
     t.max_qty = floor_div(t.proceeds, other_ask * MULT + fee)
     t.extra_qty = t.max_qty - ref_qty
-    t.suggested_qty = t.max_qty if away else home_qty
+    t.suggested_qty = home_qty if direction == "home" else t.max_qty
     t.suggested_cash = t.proceeds - t.suggested_qty * (other_ask * MULT + fee)
     if ref_qty > 0:
-        # Edge = 0 when held_qty x bid x 100 - fees = ref_qty x ask x 100 + fees.
         # held bid / other ask at which the edge would be zero, at today's other ask.
         t.breakeven_ratio = (ref_qty * MULT * other_ask + ref_qty * fee + held_qty * fee) / (held_qty * MULT) / other_ask
     t.ratio_now = held_bid / other_ask
@@ -319,13 +325,13 @@ def suggest(t: Ticket, held: Leg, other: Leg, alert_usd: float) -> Suggestion:
     else:
         verdict, title = "hold", "Hold"
         reasons.append(Reason("info", f"Edge {_fmt_money(t.edge)}; the alert is at {_fmt_money(alert)}."))
-    if t.direction == "away" and t.extra_qty is not None and t.ref_qty:
+    if t.direction != "home" and t.extra_qty is not None and t.ref_qty:
         word = "more" if t.extra_qty >= 0 else "fewer"
         reasons.append(Reason("good" if t.extra_qty > 0 else "info",
-                              f"Selling now buys {t.max_qty} of B: {abs(t.extra_qty)} {word} than the reference {t.ref_qty}."))
+                              f"Selling now buys {t.max_qty} of {other.label}: {abs(t.extra_qty)} {word} than the reference {t.ref_qty}."))
     if t.direction == "home" and t.suggested_cash is not None:
         reasons.append(Reason("good" if t.suggested_cash > 0 else "info",
-                              f"Going home now buys back {t.suggested_qty} of A and leaves {_fmt_money(t.suggested_cash)} cash."))
+                              f"Going home now buys back {t.suggested_qty} of {other.label} and leaves {_fmt_money(t.suggested_cash)} cash."))
 
     # Volatility: sell what is rich for itself, buy what is cheap for itself.
     hs, os_ = held.iv_stats, other.iv_stats

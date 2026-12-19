@@ -722,50 +722,38 @@ class DataJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-# ---------- Swaps: rotating capital between two option contracts (Rafa, 2026-12-19) ----------
+# ---------- Swaps: rotating capital between option contracts (Rafa, 2026-12-19) ----------
 
-LEGS = ("a", "b")
+LEG_KEYS = ("a", "b", "c", "d", "e")  # up to five contracts in a group
 
 
 class SwapPair(Base):
-    """Two option contracts the user rotates between. Leg A is home: the contract (and count) the
-    user always comes back to. Holding A, the user sells it when it is rich against B and buys B;
-    holding B, the user sells B and buys back the same number of A, keeping what is left as cash.
+    """A group of two to five option contracts the user rotates capital between (shown as a swap group).
 
-    `ref_qty` is the count of the other leg that swapping is measured against: while away (holding B)
-    it is home_qty of A; while home it is the B count of the last time away (or, at the start, the B
-    count the same money bought). Swapping pays when the held leg's bid buys more than that."""
+    `held` is the Real Position: the contract the user holds now, `held_qty` of it. `home` is the contract
+    (and `home_qty`, the count) the user always comes back to. From the real position the user can swap
+    into any other contract of the group when the real one is rich against it; going home buys back
+    home_qty and keeps what is left as cash. Each other contract's `ref_qty` (see SwapLeg) is the count a
+    swap into it is measured against."""
 
     __tablename__ = "swap_pairs"
     __table_args__ = (
         CheckConstraint("status IN ('active', 'archived')", name="swap_pairs_status_check"),
-        CheckConstraint("held IN ('a', 'b')", name="swap_pairs_held_check"),
-        CheckConstraint("a_type IN ('call', 'put') AND b_type IN ('call', 'put')", name="swap_pairs_type_check"),
-        CheckConstraint("home_qty > 0 AND held_qty >= 0 AND ref_qty >= 0", name="swap_pairs_qty_check"),
+        CheckConstraint("home_qty > 0 AND held_qty >= 0", name="swap_pairs_qty_check"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
     status: Mapped[str] = mapped_column(String(10), default="active")
-    a_underlying: Mapped[str] = mapped_column(String(16))
-    a_type: Mapped[str] = mapped_column(String(4))
-    a_strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
-    a_expiration: Mapped[date] = mapped_column(Date)
-    a_contract: Mapped[str] = mapped_column(String(32))
-    b_underlying: Mapped[str] = mapped_column(String(16))
-    b_type: Mapped[str] = mapped_column(String(4))
-    b_strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
-    b_expiration: Mapped[date] = mapped_column(Date)
-    b_contract: Mapped[str] = mapped_column(String(32))
+    home: Mapped[str] = mapped_column(String(1), default="a")
     held: Mapped[str] = mapped_column(String(1), default="a")
     home_qty: Mapped[int] = mapped_column(BigInteger)
     held_qty: Mapped[int] = mapped_column(BigInteger)
-    ref_qty: Mapped[int] = mapped_column(BigInteger)
     # Money kept from swaps (can go below zero if a return home cost more than the sale brought).
     cash: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=Decimal("0"))
-    # What A cost per share at the start, for the overall result (optional).
-    a_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    # What the home contract cost per share at the start, for the overall result (optional).
+    home_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     alert_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("1000"))
     fee_per_contract: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("0"))
     note: Mapped[str] = mapped_column(String(300), default="")
@@ -773,8 +761,33 @@ class SwapPair(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SwapLeg(Base):
+    """One contract of a swap group."""
+
+    __tablename__ = "swap_legs"
+    __table_args__ = (
+        UniqueConstraint("pair_id", "key", name="swap_legs_key_unique"),
+        UniqueConstraint("pair_id", "contract", name="swap_legs_contract_unique"),
+        CheckConstraint("key IN ('a', 'b', 'c', 'd', 'e')", name="swap_legs_key_check"),
+        CheckConstraint("option_type IN ('call', 'put')", name="swap_legs_type_check"),
+        CheckConstraint("ref_qty >= 0", name="swap_legs_ref_check"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(1))
+    underlying: Mapped[str] = mapped_column(String(16))
+    option_type: Mapped[str] = mapped_column(String(4))
+    strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    expiration: Mapped[date] = mapped_column(Date)
+    contract: Mapped[str] = mapped_column(String(32))
+    # The count of this contract a swap into it is measured against (the home contract uses home_qty).
+    ref_qty: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class SwapEvent(Base):
-    """One swap the user made: sold the held leg, bought the other."""
+    """One swap the user made: sold the real position, bought another contract of the group."""
 
     __tablename__ = "swap_events"
     __table_args__ = (Index("swap_events_pair", "pair_id", "at"),)
@@ -784,22 +797,26 @@ class SwapEvent(Base):
     pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     from_leg: Mapped[str] = mapped_column(String(1))
+    to_leg: Mapped[str] = mapped_column(String(1))
+    from_label: Mapped[str] = mapped_column(String(60))
+    to_label: Mapped[str] = mapped_column(String(60))
     sold_qty: Mapped[int] = mapped_column(BigInteger)
     sold_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
     bought_qty: Mapped[int] = mapped_column(BigInteger)
     bought_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
     fees: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     cash_change: Mapped[Decimal] = mapped_column(Numeric(16, 2))
-    # The pair's counts before the swap, so the last swap can be undone exactly.
+    # What the swap changed, so the last swap can be undone exactly.
     prev_held_qty: Mapped[int] = mapped_column(BigInteger)
-    prev_ref_qty: Mapped[int] = mapped_column(BigInteger)
+    prev_ref_qty: Mapped[int] = mapped_column(BigInteger)  # the sold contract's reference count
     prev_home_qty: Mapped[int] = mapped_column(BigInteger)
     note: Mapped[str] = mapped_column(String(200), default="")
 
 
 class SwapMark(Base):
-    """A few-minute sample of a pair during the session: both legs' bid/ask and volatility, and the
-    swap edge at that moment, for the edge-over-time chart."""
+    """A few-minute sample of a group during the session: every contract's bid/ask and volatility, and
+    the swap edge from the real position into each other contract, for the edge-over-time chart.
+    `legs` maps leg key -> {"bid", "ask", "iv", "edge"}."""
 
     __tablename__ = "swap_marks"
 
@@ -807,13 +824,7 @@ class SwapMark(Base):
     pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"), primary_key=True)
     time: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     held: Mapped[str] = mapped_column(String(1))
-    a_bid: Mapped[float | None] = mapped_column(Float)
-    a_ask: Mapped[float | None] = mapped_column(Float)
-    b_bid: Mapped[float | None] = mapped_column(Float)
-    b_ask: Mapped[float | None] = mapped_column(Float)
-    a_iv: Mapped[float | None] = mapped_column(Float)
-    b_iv: Mapped[float | None] = mapped_column(Float)
-    edge: Mapped[float | None] = mapped_column(Float)
+    legs: Mapped[dict] = mapped_column(JSONB)
 
 
 class OptionIvMark(Base):

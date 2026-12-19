@@ -36,23 +36,31 @@ def test_occ_symbol():
 
 def test_ticket_away_and_home():
     # Holding 10 A at bid 40; B ask 10; reference 38 B; no fees.
-    t = swaps.ticket("a", 10, 38, 10, 40.0, 10.0, 0.0)
+    t = swaps.ticket("away", "a", "b", 10, 38, 10, 40.0, 10.0, 0.0)
     assert t.direction == "away" and t.proceeds == 40_000 and t.ref_cost == 38_000 and t.edge == 2_000
     assert t.max_qty == 40 and t.extra_qty == 2 and t.suggested_qty == 40 and t.suggested_cash == 0
     # Holding 40 B at bid 11, buying back 10 A at ask 41: 44,000 - 41,000 = 3,000 kept.
-    t = swaps.ticket("b", 40, 10, 10, 11.0, 41.0, 0.0)
+    t = swaps.ticket("home", "b", "a", 40, 10, 10, 11.0, 41.0, 0.0)
     assert t.direction == "home" and t.edge == 3_000 and t.suggested_qty == 10 and t.suggested_cash == 3_000
     # Fees come off both sides.
-    t = swaps.ticket("b", 40, 10, 10, 11.0, 41.0, 1.0)
+    t = swaps.ticket("home", "b", "a", 40, 10, 10, 11.0, 41.0, 1.0)
     assert t.edge == 44_000 - 40 - 41_000 - 10
     # No bid: nothing to work out.
-    assert swaps.ticket("a", 10, 38, 10, None, 10.0, 0.0).edge is None
+    assert swaps.ticket("away", "a", "b", 10, 38, 10, None, 10.0, 0.0).edge is None
+
+
+def test_direction_and_across():
+    assert swaps.direction_of("a", "b", "a") == "away"
+    assert swaps.direction_of("b", "a", "a") == "home"
+    assert swaps.direction_of("b", "c", "a") == "across"
+    t = swaps.ticket("across", "b", "c", 40, 30, 10, 11.0, 14.0, 0.0)
+    assert t.suggested_qty == t.max_qty == 31 and t.extra_qty == 1
 
 
 def test_breakeven_ratio_gives_zero_edge():
-    t = swaps.ticket("a", 10, 38, 10, 40.0, 10.0, 0.65)
+    t = swaps.ticket("away", "a", "b", 10, 38, 10, 40.0, 10.0, 0.65)
     bid_at_zero = t.breakeven_ratio * 10.0
-    assert swaps.ticket("a", 10, 38, 10, bid_at_zero, 10.0, 0.65).edge == pytest.approx(0, abs=1e-6)
+    assert swaps.ticket("away", "a", "b", 10, 38, 10, bid_at_zero, 10.0, 0.65).edge == pytest.approx(0, abs=1e-6)
 
 
 def test_iv_stats():
@@ -88,21 +96,24 @@ def _leg(leg, held, pctile, days=50, spread=2.0, oi=1000.0, dte=200):
 
 def test_suggestion_verdicts_and_volatility():
     held, other = _leg("a", True, 85), _leg("b", False, 15)
-    s = swaps.suggest(swaps.ticket("a", 10, 38, 10, 40.0, 10.0, 0.0), held, other, 1500)
+    s = swaps.suggest(swaps.ticket("away", "a", "b", 10, 38, 10, 40.0, 10.0, 0.0), held, other, 1500)
     assert s.verdict == "swap" and s.title == "Swap now" and s.score > 80
     assert any(r.tone == "good" and "Volatility favours" in r.text for r in s.reasons)
-    s = swaps.suggest(swaps.ticket("a", 10, 38, 10, 40.0, 10.0, 0.0), _leg("a", True, 15), _leg("b", False, 85), 3000)
+    s = swaps.suggest(swaps.ticket("away", "a", "b", 10, 38, 10, 40.0, 10.0, 0.0), _leg("a", True, 15), _leg("b", False, 85), 3000)
     assert s.verdict == "close" and any(r.tone == "warn" and "against" in r.text for r in s.reasons)
-    s = swaps.suggest(swaps.ticket("a", 10, 38, 10, 38.5, 10.0, 0.0), held, other, 3000)
+    s = swaps.suggest(swaps.ticket("away", "a", "b", 10, 38, 10, 38.5, 10.0, 0.0), held, other, 3000)
     assert s.verdict == "hold"
-    s = swaps.suggest(swaps.ticket("b", 40, 10, 10, 11.0, 41.0, 0.0), held, _leg("b", False, 15, spread=25, oi=20, dte=20), 1000)
+    s = swaps.suggest(swaps.ticket("home", "b", "a", 40, 10, 10, 11.0, 41.0, 0.0), held, _leg("b", False, 15, spread=25, oi=20, dte=20), 1000)
     assert s.title == "Return home now"
     texts = " ".join(r.text for r in s.reasons)
     assert "spread is 25%" in texts and "only 20 open" in texts and "expires in 20 days" in texts
-    assert swaps.suggest(swaps.ticket("a", 10, 38, 10, None, 10.0, 0.0), held, other, 1000).verdict == "no_data"
+    assert swaps.suggest(swaps.ticket("away", "a", "b", 10, 38, 10, None, 10.0, 0.0), held, other, 1000).verdict == "no_data"
 
 
 # ---------- API ----------
+
+EXP_C = TODAY + timedelta(days=300)
+C = swaps.occ_symbol("TSLA", EXP_C, "call", 600)
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +130,8 @@ def market(monkeypatch):
     b_years = lambda d: swaps.years_left(EXP_B, datetime.combine(d, swaps.CLOSE, tzinfo=NY))  # noqa: E731
     md = FakeMarketData(
         quotes={"TSLA": quote("TSLA", 400, 390), "NVDA": quote("NVDA", 140, 138)},
-        option_quotes={A: oq(A, "TSLA", 500, EXP_A, 40.0, 40.5), B: oq(B, "NVDA", 170, EXP_B, 9.9, 10.0)},
+        option_quotes={A: oq(A, "TSLA", 500, EXP_A, 40.0, 40.5), B: oq(B, "NVDA", 170, EXP_B, 9.9, 10.0),
+                       C: oq(C, "TSLA", 600, EXP_C, 19.9, 20.0)},
         closes={
             "TSLA": [DailyClose(d, 400.0) for d in hist_days],
             "NVDA": [DailyClose(d, 140.0) for d in hist_days],
@@ -131,25 +143,44 @@ def market(monkeypatch):
     return md
 
 
+LEG_A = {"underlying": "TSLA", "option_type": "call", "strike": 500, "expiration": EXP_A.isoformat()}
+LEG_B = {"underlying": "NVDA", "option_type": "call", "strike": 170, "expiration": EXP_B.isoformat()}
+LEG_C = {"underlying": "TSLA", "option_type": "call", "strike": 600, "expiration": EXP_C.isoformat()}
+
+
 def _new(c, **kw):
-    body = {"name": "TSLA to NVDA", "home_qty": 10, "alert_usd": 1000,
-            "a": {"underlying": "TSLA", "option_type": "call", "strike": 500, "expiration": EXP_A.isoformat()},
-            "b": {"underlying": "NVDA", "option_type": "call", "strike": 170, "expiration": EXP_B.isoformat()}}
+    body = {"name": "TSLA to NVDA", "home_qty": 10, "alert_usd": 1000, "legs": [LEG_A, LEG_B]}
     body.update(kw)
     return c.post("/api/swaps", json=body)
 
 
-def test_create_list_swap_away_and_home(market):
+def _signed():
     make_user("rafa@example.com")
     c = signed_in("rafa@example.com")
     c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
+    return c
+
+
+def _refresh(c):
+    routes_market.cache._data.clear()
+    return c.get("/api/swaps").json()["pairs"][0]
+
+
+def _target(p, leg):
+    return next(t for t in p["view"]["targets"] if t["leg"] == leg)
+
+
+def test_create_list_swap_away_and_home(market):
+    c = _signed()
     r = _new(c)
     assert r.status_code == 200, r.text
     p = r.json()["pairs"][0]
     # The same money in B: 10 x 40.00 bid / 10.00 ask = 40 contracts.
-    assert p["held"] == "a" and p["held_qty"] == 10 and p["ref_qty"] == 40 and p["a"]["contract"] == A
+    assert p["held"] == "a" and p["home"] == "a" and p["held_qty"] == 10
+    assert [(lg["key"], lg["ref_qty"]) for lg in p["legs"]] == [("a", 10), ("b", 40)] and p["legs"][0]["contract"] == A
     v = p["view"]
-    assert v["ticket"]["edge"] == pytest.approx(0) and v["suggestion"]["verdict"] == "hold"
+    assert v["best"] == "b" and _target(p, "b")["ticket"]["edge"] == pytest.approx(0)
+    assert _target(p, "b")["suggestion"]["verdict"] == "hold"
     # Past volatility was filled in from closing prices (30 days each).
     s = v["legs"]["a"]["iv_stats"]
     assert s["days"] == 30 and s["low"] == pytest.approx(0.45, abs=1e-3) and s["high"] == pytest.approx(0.508, abs=1e-3)
@@ -158,53 +189,102 @@ def test_create_list_swap_away_and_home(market):
 
     # A gets rich against B: 10 x 46 = 46,000 buys 46 B, 6 more than the reference.
     market._option_quotes[A] = oq(A, "TSLA", 500, EXP_A, 46.0, 46.5)
-    routes_market.cache._data.clear()
-    v = c.get("/api/swaps").json()["pairs"][0]["view"]
-    assert v["ticket"]["edge"] == pytest.approx(6000) and v["ticket"]["extra_qty"] == 6
-    assert v["suggestion"]["verdict"] == "swap"
-    p = c.post(f"/api/swaps/{p['id']}/swap", json={}).json()["pairs"][0]
-    assert p["held"] == "b" and p["held_qty"] == 46 and p["ref_qty"] == 10 and p["cash"] == 0 and p["swaps"] == 1
+    p = _refresh(c)
+    t = _target(p, "b")
+    assert t["ticket"]["edge"] == pytest.approx(6000) and t["ticket"]["extra_qty"] == 6 and t["suggestion"]["verdict"] == "swap"
+    p = c.post(f"/api/swaps/{p['id']}/swap", json={"to_leg": "b"}).json()["pairs"][0]
+    assert p["held"] == "b" and p["held_qty"] == 46 and p["cash"] == 0 and p["swaps"] == 1
+    assert p["events"][0]["to_label"].startswith("NVDA 170C")
 
     # Now B gets rich: 46 x 10.5 = 48,300; 10 A at 46.5 = 46,500; keep 1,800 with 10 A again.
     market._option_quotes[B] = oq(B, "NVDA", 170, EXP_B, 10.5, 10.6)
-    routes_market.cache._data.clear()
-    v = c.get("/api/swaps").json()["pairs"][0]["view"]
-    assert v["ticket"]["direction"] == "home" and v["ticket"]["suggested_cash"] == pytest.approx(1800)
-    p = c.post(f"/api/swaps/{p['id']}/swap", json={}).json()["pairs"][0]
-    assert p["held"] == "a" and p["held_qty"] == 10 and p["home_qty"] == 10 and p["ref_qty"] == 46
-    assert p["cash"] == pytest.approx(1800)
+    p = _refresh(c)
+    t = _target(p, "a")
+    assert t["ticket"]["direction"] == "home" and t["ticket"]["suggested_cash"] == pytest.approx(1800)
+    p = c.post(f"/api/swaps/{p['id']}/swap", json={"to_leg": "a"}).json()["pairs"][0]
+    assert p["held"] == "a" and p["held_qty"] == 10 and p["home_qty"] == 10 and p["cash"] == pytest.approx(1800)
+    assert {lg["key"]: lg["ref_qty"] for lg in p["legs"]}["b"] == 46
 
     # Undo goes back exactly, one swap at a time.
     p = c.post(f"/api/swaps/{p['id']}/undo").json()["pairs"][0]
-    assert p["held"] == "b" and p["held_qty"] == 46 and p["ref_qty"] == 10 and p["cash"] == 0
+    assert p["held"] == "b" and p["held_qty"] == 46 and p["cash"] == 0
+    assert {lg["key"]: lg["ref_qty"] for lg in p["legs"]}["b"] == 40
     p = c.post(f"/api/swaps/{p['id']}/undo").json()["pairs"][0]
-    assert p["held"] == "a" and p["held_qty"] == 10 and p["ref_qty"] == 40
+    assert p["held"] == "a" and p["held_qty"] == 10
     assert c.post(f"/api/swaps/{p['id']}/undo").status_code == 409
 
 
-def test_manual_prices_and_edit(market):
-    make_user("rafa@example.com")
-    c = signed_in("rafa@example.com")
-    c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
-    pid = _new(c, fee_per_contract=0.65).json()["pairs"][0]["id"]
-    p = c.post(f"/api/swaps/{pid}/swap", json={"sell_price": 41, "buy_price": 10.2, "buy_qty": 40}).json()["pairs"][0]
-    # 41,000 - 40,800 - 50 x 0.65 = 167.50
-    assert p["cash"] == pytest.approx(167.5) and p["events"][0]["fees"] == pytest.approx(32.5)
-    p = c.patch(f"/api/swaps/{pid}", json={"alert_usd": 2500, "name": "  Rotation 1 ", "ref_qty": 12}).json()["pairs"][0]
-    assert p["alert_usd"] == 2500 and p["name"] == "Rotation 1" and p["ref_qty"] == 12
+def test_three_contracts_swap_across_and_real_position(market):
+    c = _signed()
+    p = _new(c, legs=[LEG_A, LEG_B, LEG_C]).json()["pairs"][0]
+    assert [lg["ref_qty"] for lg in p["legs"]] == [10, 40, 20]  # 400,000 / 2,000 for C
+    assert {t["leg"] for t in p["view"]["targets"]} == {"b", "c"}
+    # C cheapens: 400,000 now buys 21 of C, so C is the best target.
+    market._option_quotes[C] = oq(C, "TSLA", 600, EXP_C, 18.9, 19.0)
+    p = _refresh(c)
+    assert p["view"]["best"] == "c" and _target(p, "c")["ticket"]["extra_qty"] == 1
+    pid = p["id"]
+    p = c.post(f"/api/swaps/{pid}/swap", json={"to_leg": "b"}).json()["pairs"][0]
+    # Across: from B (real) into C, not home; B's reference becomes the count sold.
+    p = c.post(f"/api/swaps/{pid}/swap", json={"to_leg": "c", "sell_price": 10, "buy_price": 19, "buy_qty": 21}).json()["pairs"][0]
+    assert p["held"] == "c" and p["held_qty"] == 21
+    refs = {lg["key"]: lg["ref_qty"] for lg in p["legs"]}
+    assert refs == {"a": 10, "b": 40, "c": 20}
+    assert _target(p, "a")["ticket"]["direction"] == "home" and _target(p, "b")["ticket"]["direction"] == "across"
+    # Mark another contract as the real position by hand (e.g. a correction).
+    p = c.patch(f"/api/swaps/{pid}", json={"held": "b", "held_qty": 40}).json()["pairs"][0]
+    assert p["held"] == "b" and p["held_qty"] == 40
+    assert c.patch(f"/api/swaps/{pid}", json={"held": "e"}).status_code == 422
+
+
+def test_add_edit_and_remove_contracts(market):
+    c = _signed()
+    pid = _new(c).json()["pairs"][0]["id"]
+    p = c.post(f"/api/swaps/{pid}/legs", json=LEG_C).json()["pairs"][0]
+    assert [lg["key"] for lg in p["legs"]] == ["a", "b", "c"] and p["legs"][2]["ref_qty"] == 20
+    assert c.post(f"/api/swaps/{pid}/legs", json=LEG_C).status_code == 409  # already there
+    p = c.patch(f"/api/swaps/{pid}/legs/c", json={"ref_qty": 25}).json()["pairs"][0]
+    assert p["legs"][2]["ref_qty"] == 25
+    assert c.delete(f"/api/swaps/{pid}/legs/a").status_code == 409  # real position and home
+    p = c.delete(f"/api/swaps/{pid}/legs/c").json()["pairs"][0]
+    assert [lg["key"] for lg in p["legs"]] == ["a", "b"]
+    assert c.delete(f"/api/swaps/{pid}/legs/b").status_code == 409  # at least two
+    # Five at most.
+    for strike in (510, 520, 530):
+        extra = f"TSLA{EXP_A:%y%m%d}C00{strike}000"
+        market._option_quotes[extra] = oq(extra, "TSLA", strike, EXP_A, 38.0, 38.5)
+        assert c.post(f"/api/swaps/{pid}/legs", json={**LEG_A, "strike": strike}).status_code == 200
+    extra = f"TSLA{EXP_A:%y%m%d}C00540000"
+    market._option_quotes[extra] = oq(extra, "TSLA", 540, EXP_A, 37.0, 37.5)
+    r = c.post(f"/api/swaps/{pid}/legs", json={**LEG_A, "strike": 540})
+    assert r.status_code == 409 and "at most 5" in r.json()["detail"]
+
+
+def test_start_away_and_manual_prices(market):
+    c = _signed()
+    r = _new(c, real=1, held_qty=38, fee_per_contract=0.65)
+    p = r.json()["pairs"][0]
+    assert p["held"] == "b" and p["held_qty"] == 38 and p["home"] == "a"
+    assert _new(c, real=1).status_code == 422  # how many of the real position?
+    pid = p["id"]
+    p = c.post(f"/api/swaps/{pid}/swap", json={"to_leg": "a", "sell_price": 11, "buy_price": 40.5, "buy_qty": 10}).json()["pairs"][0]
+    # 41,800 - 40,500 - 48 x 0.65 = 1,268.80
+    assert p["cash"] == pytest.approx(1268.8) and p["events"][0]["fees"] == pytest.approx(31.2)
+    p = c.patch(f"/api/swaps/{pid}", json={"alert_usd": 2500, "name": "  Rotation 1 "}).json()["pairs"][0]
+    assert p["alert_usd"] == 2500 and p["name"] == "Rotation 1"
     assert c.patch(f"/api/swaps/{pid}", json={"status": "archived"}).json()["pairs"] == []
     assert c.get("/api/swaps?archived=true").json()["pairs"][0]["view"] is None
 
 
 def test_unlisted_contract_and_bad_input(market):
-    make_user("rafa@example.com")
-    c = signed_in("rafa@example.com")
-    c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
-    r = _new(c, b={"underlying": "NVDA", "option_type": "call", "strike": 175, "expiration": EXP_B.isoformat()})
+    c = _signed()
+    r = _new(c, legs=[LEG_A, {**LEG_B, "strike": 175}])
     assert r.status_code == 422 and "not a listed contract" in r.json()["detail"]
-    same = {"underlying": "TSLA", "option_type": "call", "strike": 500, "expiration": EXP_A.isoformat()}
-    assert _new(c, b=same).status_code == 422
+    assert _new(c, legs=[LEG_A, LEG_A]).status_code == 422
+    assert _new(c, legs=[LEG_A]).status_code == 422
+    assert _new(c, legs=[LEG_A, LEG_B, LEG_C, LEG_A, LEG_B, LEG_C]).status_code == 422
     assert _new(c, home_qty=0).status_code == 422
+    assert _new(c, real=2).status_code == 422
 
 
 def test_without_key_and_isolation(market):
@@ -216,11 +296,12 @@ def test_without_key_and_isolation(market):
     rafa = signed_in("rafa@example.com")
     rafa.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
     pid = _new(rafa).json()["pairs"][0]["id"]
-    for method, path in (("patch", f"/api/swaps/{pid}"), ("delete", f"/api/swaps/{pid}"),
-                         ("post", f"/api/swaps/{pid}/swap"), ("post", f"/api/swaps/{pid}/undo"),
-                         ("get", f"/api/swaps/{pid}/history")):
-        kw = {"json": {}} if method in ("patch", "post") else {}
-        assert getattr(ana, method)(path, **kw).status_code == 404
+    for method, path, body in (("patch", f"/api/swaps/{pid}", {}), ("delete", f"/api/swaps/{pid}", None),
+                               ("post", f"/api/swaps/{pid}/swap", {"to_leg": "b"}), ("post", f"/api/swaps/{pid}/undo", None),
+                               ("get", f"/api/swaps/{pid}/history", None), ("post", f"/api/swaps/{pid}/legs", LEG_C),
+                               ("delete", f"/api/swaps/{pid}/legs/b", None), ("patch", f"/api/swaps/{pid}/legs/b", {"ref_qty": 1})):
+        kw = {"json": body} if body is not None else {}
+        assert getattr(ana, method)(path, **kw).status_code == 404, path
     assert ana.get("/api/swaps").json()["pairs"] == []
     assert rafa.delete(f"/api/swaps/{pid}").json()["pairs"] == []
 
@@ -230,9 +311,7 @@ def test_candidates(market):
     market.chains[("NVDA", EXP_B)] = [oq(B, "NVDA", 170, EXP_B, 9.9, 10.0),
                                        oq("NVDA-ITM", "NVDA", 120, EXP_B, 25.0, 25.5),
                                        oq("NVDA-THIN", "NVDA", 200, EXP_B, 4.0, 4.4, oi=5)]
-    make_user("rafa@example.com")
-    c = signed_in("rafa@example.com")
-    c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
+    c = _signed()
     r = c.get("/api/swaps/candidates?symbol=nvda&min_dte=60&max_dte=800&min_otm=0&max_otm=60")
     assert r.status_code == 200, r.text
     body = r.json()
@@ -242,13 +321,14 @@ def test_candidates(market):
     assert row["otm_pct"] == pytest.approx((170 - 140) / 140 * 100) and row["iv"] > 0 and row["delta"] > 0
     assert row["spread_pct"] == pytest.approx(0.1 / 9.95 * 100)
     assert [x["strike"] for x in c.get("/api/swaps/candidates?symbol=NVDA&min_oi=100").json()["rows"]] == [170]
+    # One expiration, both sides of the price (the chain picker).
+    rows = c.get(f"/api/swaps/candidates?symbol=NVDA&expiration={EXP_B.isoformat()}&min_otm=-50&max_otm=300").json()["rows"]
+    assert [x["strike"] for x in rows] == [120, 170, 200]
 
 
 def test_worker_marks_in_session(market, engine):
-    make_user("rafa@example.com")
-    c = signed_in("rafa@example.com")
-    c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
-    pid = _new(c).json()["pairs"][0]["id"]
+    c = _signed()
+    pid = _new(c, legs=[LEG_A, LEG_B, LEG_C]).json()["pairs"][0]["id"]
     providers = service.ProviderCache()
     noon = datetime.combine(TODAY, datetime.min.time(), tzinfo=NY).replace(hour=12)
     while noon.weekday() >= 5:
@@ -259,11 +339,12 @@ def test_worker_marks_in_session(market, engine):
     from sqlalchemy.orm import Session
     with Session(engine) as db:
         mark = db.scalar(select(SwapMark).where(SwapMark.pair_id == pid))
-        assert mark.edge == pytest.approx(0) and mark.a_bid == 40.0 and mark.b_iv > 0
+        assert mark.held == "a" and mark.legs["b"]["edge"] == pytest.approx(0) and mark.legs["a"]["bid"] == 40.0
+        assert mark.legs["a"]["edge"] is None and mark.legs["c"]["iv"] > 0
         live = db.scalars(select(OptionIvMark).where(OptionIvMark.source == "live")).all()
-        assert {m.contract for m in live} == {A, B} and all(m.day == noon.date() for m in live)
+        assert {m.contract for m in live} == {A, B, C} and all(m.day == noon.date() for m in live)
     h = c.get(f"/api/swaps/{pid}/history").json()
-    assert len(h["iv"]["a"]) >= 30 and h["events"] == []
+    assert set(h["iv"]) == {"a", "b", "c"} and len(h["iv"]["a"]) >= 30 and h["marks"][0]["legs"]["b"]["edge"] == pytest.approx(0)
 
 
 def test_tradier_option_with_greeks():

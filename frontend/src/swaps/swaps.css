@@ -709,3 +709,178 @@
 .is-loading {
   opacity: 0.6;
 }
+
+/* ---------- groups of contracts ---------- */
+
+.real-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.real-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.targets-table .target-row {
+  cursor: pointer;
+}
+
+.targets-table .badge,
+.legs-table .badge {
+  margin-left: 6px;
+}
+
+.chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+
+.chip.verdict-swap {
+  color: var(--gain);
+  border-color: var(--gain);
+}
+
+.chip.verdict-close {
+  color: var(--paper);
+  border-color: var(--paper);
+}
+
+.leg-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.leg-badges {
+  min-height: 18px;
+  margin-top: 2px;
+}
+
+.leg-badges .badge {
+  margin-left: 4px;
+}
+
+.real-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.real-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.real-choice.on {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.field.narrow {
+  max-width: 220px;
+}
+
+.input-small {
+  height: 34px;
+  width: 90px;
+  text-align: right;
+}
+
+.leg-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+}
+
+.leg-slot-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.leg-slot-head .check {
+  min-height: 32px;
+}
+
+.add-leg {
+  align-self: flex-start;
+}
+
+.add-leg-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ref-chip {
+  display: inline-block;
+  margin: 0 8px 0 2px;
+}
+
+.contract-toggle {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.line-swatch.solid.thin {
+  border-top-width: 1.5px;
+}
+
+.line-swatch.dashed {
+  border-top-style: dashed;
+}
+
+.line-swatch.dashed.thin {
+  border-top-width: 1.5px;
+}
+
+.line-swatch.dotted {
+  border-top-style: dotted;
+}
+
+/* Three or more contracts: the table takes the full width, the volatility ranges and reasons go below. */
+.pair-body.many {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pair-body.many .pair-side {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  align-items: start;
+}
+
+.pair-body.many .legs-table td:first-child {
+  white-space: normal;
+  min-width: 150px;
+}

@@ -42,33 +42,33 @@ export default function SwapsPage() {
         <div>
           <h1 className="page-title">Swaps</h1>
           <p className="muted">
-            Rotate capital between two option contracts: sell the one you hold when it is rich against the other, and come back to
-            your home contract with the same count, keeping the difference as cash. Held leg priced at the bid, the other at the ask.
+            Rotate capital between up to five option contracts: sell your Real Position when it is rich against another, and come back
+            to your home contract with the same count, keeping the difference as cash. The Real Position is priced at the bid, the others at the ask.
           </p>
         </div>
         <div className="actions">
           <label className="check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>
-          {!adding && <button className="btn btn-primary" onClick={() => setAdding(true)}>New pair</button>}
+          {!adding && <button className="btn btn-primary" onClick={() => setAdding(true)}>New group</button>}
         </div>
       </div>
 
       {hot.length > 0 && (
         <p className="msg msg-ok swap-alert" role="status">
-          {hot.map((p) => p.name).join(', ')}: past the alert — swap suggested.
+          {hot.map((p) => p.name).join(', ')}: past the alert: swap suggested.
         </p>
       )}
       {data?.detail && <p className="msg msg-warn">{data.detail}</p>}
       {error && <p className="msg msg-error">{error}</p>}
 
-      {adding && <NewPairForm defaultSymbol={me.settings.watchlist.default_ticker || 'TSLA'} onCancel={() => setAdding(false)} onSaved={(l) => { setData(l); setAdding(false) }} />}
+      {adding && <NewPairForm maxLegs={data?.max_legs ?? 5} defaultSymbol={me.settings.watchlist.default_ticker || 'TSLA'} onCancel={() => setAdding(false)} onSaved={(l) => { setData(l); setAdding(false) }} />}
 
       {data && pairs.length === 0 && !adding && (
         <div className="panel empty">
-          <p>No swap pairs yet. Create one: pick your home contract (A) and the contract to rotate into (B).</p>
-          <button className="btn btn-primary" onClick={() => setAdding(true)}>New pair</button>
+          <p>No swap groups yet. Create one: pick two to five contracts and mark the one you hold now as your Real Position.</p>
+          <button className="btn btn-primary" onClick={() => setAdding(true)}>New group</button>
         </div>
       )}
-      {pairs.map((p) => <PairCard key={p.id} pair={p} onSaved={setData} />)}
+      {pairs.map((p) => <PairCard key={p.id} pair={p} onSaved={setData} maxLegs={data?.max_legs ?? 5} />)}
 
       {data && pairs.length > 0 && (
         <p className="muted small">

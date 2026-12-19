@@ -1,4 +1,4 @@
-import type { IvStats, LegInfo, Pair } from './types'
+import type { IvStats, LegInfo, LegKey, Pair } from './types'
 
 /** Volatility as a percent with one decimal: 0.4412 -> "44.1%". */
 export function formatIv(v: number | null | undefined): string {
@@ -61,10 +61,15 @@ export function maxBuy(sellQty: number, sellPrice: number, buyPrice: number, fee
   return proceeds > 0 ? Math.floor(proceeds / (buyPrice * 100 + fee) + 1e-9) : 0
 }
 
-/** Pairs that have crossed their alert, for the page header. */
+/** Groups where a swap from the real position has crossed the alert, for the page header. */
 export function alerting(pairs: Pair[]): Pair[] {
-  return pairs.filter((p) => p.view?.suggestion.verdict === 'swap')
+  return pairs.filter((p) => p.view?.targets.some((t) => t.suggestion.verdict === 'swap'))
 }
+
+/** One colour per contract of a group, the same everywhere on the page (table, chart, edge lines). */
+export const LEG_COLORS: Record<LegKey, string> = { a: '#4c8dff', b: '#ff8a3d', c: '#19b98a', d: '#a78bfa', e: '#f472b6' }
+
+export const DIRECTION_WORD = { away: 'Swap away', home: 'Return home', across: 'Swap across' } as const
 
 // ---------- the contract chart ----------
 

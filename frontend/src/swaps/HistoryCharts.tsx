@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { BaselineSeries, ColorType, createChart, type IChartApi, type UTCTimestamp } from 'lightweight-charts'
+import { ColorType, createChart, LineSeries, type IChartApi, type UTCTimestamp } from 'lightweight-charts'
 import { api, ApiError } from '../api'
 import { useMe } from '../auth'
 import { formatMoney } from '../money'
 import ContractChart from './ContractChart'
-import type { History, Pair } from './types'
+import { LEG_COLORS } from './logic'
+import type { History, LegKey, Pair } from './types'
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -24,8 +25,8 @@ function baseChart(el: HTMLElement, priceFormatter: (v: number) => string, timeV
   })
 }
 
-/** Both contracts on one chart (stock, contract price, open interest, IV, median IV), and the swap edge
- * through the session (a sample every few minutes). */
+/** Every contract on one chart (stock, contract price, open interest, IV, median IV), and the swap edge
+ * from the real position into each other contract through the session (a sample every few minutes). */
 export default function HistoryCharts({ pair }: { pair: Pair }) {
   const theme = useMe().settings.display.theme
   const [data, setData] = useState<History | null>(null)
@@ -44,17 +45,24 @@ export default function HistoryCharts({ pair }: { pair: Pair }) {
   useEffect(() => {
     if (!data || !edgeBox.current) return
     const c = baseChart(edgeBox.current, (v) => formatMoney(v), true)
-    const s = c.addSeries(BaselineSeries, {
-      baseValue: { type: 'price', price: 0 },
-      topLineColor: cssVar('--gain'), topFillColor1: cssVar('--gain') + '40', topFillColor2: cssVar('--gain') + '05',
-      bottomLineColor: cssVar('--loss'), bottomFillColor1: cssVar('--loss') + '05', bottomFillColor2: cssVar('--loss') + '40',
-      lineWidth: 2, priceLineVisible: false,
-    })
-    s.setData(data.marks.filter((m) => m.edge != null).map((m) => ({ time: m.time as UTCTimestamp, value: m.edge as number })))
-    s.createPriceLine({ price: pair.alert_usd, color: cssVar('--paper'), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'alert' })
+    let first = true
+    for (const leg of pair.legs) {
+      const pts = data.marks.flatMap((m) => {
+        const e = m.held === leg.key ? null : m.legs[leg.key as LegKey]?.edge
+        return e == null ? [] : [{ time: m.time as UTCTimestamp, value: e }]
+      })
+      if (!pts.length) continue
+      const s = c.addSeries(LineSeries, { color: LEG_COLORS[leg.key], lineWidth: 2, priceLineVisible: false, title: leg.key.toUpperCase() })
+      s.setData(pts)
+      if (first) {
+        s.createPriceLine({ price: 0, color: cssVar('--text-2'), lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: '' })
+        s.createPriceLine({ price: pair.alert_usd, color: cssVar('--paper'), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'alert' })
+        first = false
+      }
+    }
     c.timeScale().fitContent()
     return () => c.remove()
-  }, [data, theme, pair.alert_usd])
+  }, [data, theme, pair.alert_usd, pair.legs])
 
   const marks = data?.marks.length ?? 0
   return (
@@ -64,7 +72,7 @@ export default function HistoryCharts({ pair }: { pair: Pair }) {
       <div className="chart-block">
         <div className="chart-legend">
           <b>Swap edge</b>
-          <span className="muted small">held at the bid minus the reference at the ask, every 5 minutes in the session · dashed: your alert</span>
+          <span className="muted small">from your Real Position into each other contract (its colour), every 5 minutes in the session · dashed: your alert</span>
           <select className="select select-small" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Days shown">
             <option value={1}>1 day</option><option value={5}>5 days</option><option value={10}>10 days</option><option value={30}>30 days</option><option value={90}>90 days</option>
           </select>
