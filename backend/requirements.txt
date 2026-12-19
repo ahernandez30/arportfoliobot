@@ -12,3 +12,4 @@ httpx==0.28.1
 websockets==17.2
 databento==0.86.0
 pyarrow==26.0.0
+pywebpush==2.5.0

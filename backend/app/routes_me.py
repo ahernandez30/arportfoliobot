@@ -271,6 +271,11 @@ def save_key(
         raise HTTPException(404, "Unknown service.")
     _require_keystore()
     secret = body.secret.strip()
+    if provider == "gmail":
+        # Google shows app passwords in groups of four ("abcd efgh ijkl mnop").
+        secret = "".join(secret.split())
+        if "@" not in body.account_id:
+            raise HTTPException(422, "Put the Gmail address the mail is sent from in the account box.")
     if len(secret) < 8 or any(ch.isspace() for ch in secret):
         raise HTTPException(422, "That key does not look right. Paste it without spaces.")
     keys.save(db, user.id, provider, secret, body.account_id.strip())

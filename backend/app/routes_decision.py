@@ -5,11 +5,11 @@ import asyncio
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import decision, gates, keys, swaps_service, ta, user_settings
+from app import decision, keys, switch_checks, ta, user_settings
 from app.auth import current_user
 from app.db import get_db
 from app.decision_explain import explain
@@ -17,7 +17,7 @@ from app.fundamentals.summarize import ClaudeError
 from app.marketdata import service
 from app.marketdata.bars import NY
 from app.marketdata.base import MarketDataError
-from app.models import DecisionNote, FundamentalItem, FundamentalSnapshot, User
+from app.models import DecisionNote, User
 from app.routes_market import cache
 from app.routes_swaps import _listing, _provider
 
@@ -49,18 +49,7 @@ async def build(db: Session, user: User) -> dict:
             return s, None, str(exc)
 
     tas = {s: (a, e) for s, a, e in await asyncio.gather(*(analyze(s) for s in chart_symbols))}
-    snaps = {r.symbol: r.data for r in db.scalars(select(FundamentalSnapshot).where(
-        FundamentalSnapshot.user_id == user.id, FundamentalSnapshot.symbol.in_(chart_symbols)))}
-    tone: dict[str, dict] = {}
-    for sym, sent, n in db.execute(select(FundamentalItem.symbol, FundamentalItem.sentiment, func.count()).where(
-            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(chart_symbols), FundamentalItem.sentiment.is_not(None),
-            FundamentalItem.published_at >= now - timedelta(days=7)).group_by(FundamentalItem.symbol, FundamentalItem.sentiment)):
-        tone.setdefault(sym, {"bullish": 0, "bearish": 0, "neutral": 0})[sent] = n
-    insiders: dict[str, list] = {}
-    for it in db.scalars(select(FundamentalItem).where(
-            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(chart_symbols), FundamentalItem.kind == "insider",
-            FundamentalItem.published_at >= now - timedelta(days=90))):
-        insiders.setdefault(it.symbol, []).append(it.data or {})
+    snaps, tone, insiders = switch_checks.fundamentals_inputs(db, user.id, chart_symbols, now)
 
     stocks: dict[str, dict] = {}
     for s in symbols:
@@ -68,7 +57,7 @@ async def build(db: Session, user: User) -> dict:
         fund = decision.fundamentals_score(snaps.get(s), tone.get(s), insiders.get(s, []))
         stocks[s] = {**decision.stock_verdict(s, a, fund, snaps.get(s), today, err), "in_watchlist": s in watch}
     funds = {s: decision.fundamentals_score(snaps.get(s), tone.get(s), insiders.get(s, [])) for s in chart_symbols}
-    facts = await _leg_facts(db, user, md, groups, stock_bars, funds, today)
+    facts = await switch_checks.leg_facts(db, user.id, md, groups, stock_bars, funds, today, cache)
     group_rows = [decision.group_verdict(g, stocks, facts.get(g["id"], {})) for g in groups]
 
     order = [s for s in symbols]
@@ -87,44 +76,6 @@ async def build(db: Session, user: User) -> dict:
         "scale": [{"min": floor, "verdict": v, "word": decision.WORD[v]} for floor, v in decision.SCALE],
         "stocks": stock_rows, "groups": group_rows, "notes": notes,
     }
-
-
-async def _leg_facts(db: Session, user: User, md, groups: list[dict], stock_bars: dict, funds: dict, today) -> dict:
-    """Per group, per contract: 3-month IV standing, the contract's own chart, the stock's chart in the
-    trade's direction, and the news score in the trade's direction (see app.gates)."""
-    contracts = list(dict.fromkeys(lg["contract"] for g in groups for lg in g["legs"]))
-    marks = swaps_service.iv_history(db, user.id, contracts) if contracts else {}
-
-    async def option_chart(c: str) -> tuple[str, dict]:
-        bars = []
-        if md is not None:
-            try:
-                bars = await service.candles(cache, user.id, md, c, "1D")
-            except MarketDataError:
-                bars = []
-        if len(bars) < 60:  # fall back on stored daily closes
-            stored = gates.option_bars_from_marks([(m.day, float(m.price)) for m in marks.get(c, []) if m.price])
-            bars = stored if len(stored) > len(bars) else bars
-        return c, ta.analyze(bars, with_prev=False)
-
-    charts = dict(await asyncio.gather(*(option_chart(c) for c in contracts)))
-    out: dict[int, dict] = {}
-    for g in groups:
-        legs_view = (g.get("view") or {}).get("legs") or {}
-        per = {}
-        for lg in g["legs"]:
-            live = legs_view.get(lg["key"]) or {}
-            hist = [(m.day, float(m.iv)) for m in marks.get(lg["contract"], []) if m.iv]
-            f = funds.get(lg["underlying"])
-            sb = stock_bars.get(lg["underlying"])
-            per[lg["key"]] = {
-                "iv": gates.iv_window_stats(hist, live.get("iv"), today),
-                "option_ta": charts.get(lg["contract"]),
-                "stock_ta": gates.stock_for(lg["option_type"], sb) if sb else None,
-                "news": gates.news_for(lg["option_type"], f["score"] if f else None),
-            }
-        out[g["id"]] = per
-    return out
 
 
 def _facts(row: dict, kind: str) -> dict:

@@ -10,6 +10,7 @@ the swap with a message, so My Position never ends up half updated.
 """
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -134,3 +135,31 @@ def holds(db: Session, user_id: int, underlying: str, option_type: str, strike: 
         Holding.user_id == user_id, Holding.kind == "option", Holding.symbol == underlying,
         Holding.option_type == option_type, Holding.strike == strike, Holding.expiration == expiration))
     return Decimal(h.quantity) if h else Decimal(0)
+
+
+def _contract(underlying: str, option_type: str, strike, expiration) -> SimpleNamespace:
+    """A contract described the way the line lookups read it."""
+    exp = expiration if isinstance(expiration, date) else date.fromisoformat(expiration)
+    return SimpleNamespace(underlying=underlying, option_type=option_type, strike=Decimal(str(strike)), expiration=exp)
+
+
+def apply_roll(db: Session, p: SwapPair, ev: SwapEvent, lg: SwapLeg, new: dict) -> None:
+    """A roll of the held contract: the old contracts come off, the same count of the new one goes on, and
+    the difference in price moves the group's swap cash."""
+    old = _contract(lg.underlying, lg.option_type, lg.strike, lg.expiration)
+    ev.sold_cost = _remove_option(db, p.user_id, old, int(ev.sold_qty))
+    _add_option(db, p.user_id, _contract(new["underlying"], new["option_type"], new["strike"], new["expiration"]),
+                int(ev.bought_qty), Decimal(ev.bought_price))
+    _move_cash(db, p.user_id, cash_label(p.name), Decimal(ev.cash_change))
+    ev.synced = True
+
+
+def undo_roll(db: Session, p: SwapPair, ev: SwapEvent) -> None:
+    if not ev.synced:
+        return
+    d = ev.detail or {}
+    n = d.get("new") or {}
+    old = _contract(n.get("underlying"), n.get("option_type"), d["strike"], d["expiration"])
+    _remove_option(db, p.user_id, _contract(n["underlying"], n["option_type"], n["strike"], n["expiration"]), int(ev.bought_qty))
+    _add_option(db, p.user_id, old, int(ev.sold_qty), Decimal(ev.sold_cost) if ev.sold_cost is not None else None)
+    _move_cash(db, p.user_id, cash_label(p.name), -Decimal(ev.cash_change))

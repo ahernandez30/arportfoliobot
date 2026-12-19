@@ -14,6 +14,9 @@ PROVIDERS = {
     "finnhub": "Finnhub (fundamentals and news)",
     # Fundamentals tab: plain-English summaries, bullish/bearish reads and future events from the news.
     "anthropic": "Claude API (summaries)",
+    # Sends the site's email notifications from the user's Gmail: the account box holds the Gmail address,
+    # the key box a Google app password (Google account -> Security -> App passwords).
+    "gmail": "Gmail (sends your email notifications)",
 }
 
 

@@ -758,6 +758,17 @@ class SwapPair(Base):
     alert_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("1000"))
     fee_per_contract: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("0"))
     note: Mapped[str] = mapped_column(String(300), default="")
+    # "real": the user's own positions (the site suggests, the user trades and records). "paper": a
+    # simulated copy the machine trades by itself at live bid/ask (Rafa, 2026-12-19: paper first, then live).
+    book: Mapped[str] = mapped_column(String(8), default="real")
+    auto: Mapped[bool] = mapped_column(Boolean, default=False)  # the machine swaps and rolls by itself
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("swap_pairs.id", ondelete="SET NULL"))
+    # Roll a contract once it has this many days left (Rafa: 90), into the expiration nearest the
+    # days it had when first opened, at the same percent out of the money.
+    roll_at_dte: Mapped[int] = mapped_column(BigInteger, default=90)
+    # When each alert was last sent, so one crossing is not announced every few minutes.
+    alert_state: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    last_auto_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -785,6 +796,10 @@ class SwapLeg(Base):
     contract: Mapped[str] = mapped_column(String(32))
     # The count of this contract a swap into it is measured against (the home contract uses home_qty).
     ref_qty: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Days to expiration and percent out of the money when the contract was first opened (added to the
+    # group); rolls keep them, so every roll goes back to the same distance in time and price.
+    opened_dte: Mapped[int | None] = mapped_column(BigInteger)
+    opened_otm_pct: Mapped[float | None] = mapped_column(Float)
 
 
 class SwapEvent(Base):
@@ -814,6 +829,75 @@ class SwapEvent(Base):
     synced: Mapped[bool] = mapped_column(Boolean, default=False)  # My Position was updated with this swap
     sold_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))  # the sold holding's cost, for undo
     note: Mapped[str] = mapped_column(String(200), default="")
+    kind: Mapped[str] = mapped_column(String(8), default="swap")  # "swap" or "roll"
+    auto: Mapped[bool] = mapped_column(Boolean, default=False)  # made by the machine
+    # A roll replaces a contract: what it was, so the roll can be undone exactly.
+    detail: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class SwapCandidate(Base):
+    """A contract the scanner suggests adding to a group: implied volatility low against its own median
+    and high, plenty of open interest, a tight spread (Rafa, 2026-12-19)."""
+
+    __tablename__ = "swap_candidates"
+    __table_args__ = (UniqueConstraint("pair_id", "contract", name="swap_candidates_unique"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    pair_id: Mapped[int] = mapped_column(ForeignKey("swap_pairs.id", ondelete="CASCADE"), index=True)
+    contract: Mapped[str] = mapped_column(String(32))
+    underlying: Mapped[str] = mapped_column(String(16))
+    option_type: Mapped[str] = mapped_column(String(4))
+    strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    expiration: Mapped[date] = mapped_column(Date)
+    data: Mapped[dict] = mapped_column(JSONB)  # prices, open interest, volatility now / median / high, score
+    score: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(10), default="new")  # "new", "dismissed" or "added"
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Notification(Base):
+    """Something the site told the user (swap suggested, swap or roll made, new contracts found),
+    also sent by push and email."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (Index("notifications_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(String(200), default="/swaps")
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    # How each channel went: {"push": "sent 2" / "none" / error, "email": ...}
+    delivery: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PushSubscription(Base):
+    """A browser (phone or computer) that agreed to receive the site's push notifications."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ServerSecret(Base):
+    """Secrets the server makes for itself (the push signing key), encrypted with the master key."""
+
+    __tablename__ = "server_secrets"
+
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value_enc: Mapped[bytes] = mapped_column(LargeBinary)
+    public: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class SwapMark(Base):

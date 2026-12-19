@@ -897,3 +897,177 @@
 .switch-checks .mark { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; font-size: 0.65rem; font-weight: 800; margin-right: 6px; }
 .sync-check { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem; }
 .sync-badge { margin-left: 6px; color: var(--gain); border-color: color-mix(in srgb, var(--gain) 45%, var(--border)); }
+/* ---------- automation ---------- */
+
+.auto-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
+}
+
+.auto-bar.is-paper {
+  border-color: color-mix(in srgb, var(--paper) 60%, var(--border));
+  background: color-mix(in srgb, var(--paper) 6%, transparent);
+}
+
+.auto-bar > .muted {
+  flex: 1 1 320px;
+}
+
+.book-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  border: 1px solid var(--paper);
+  color: var(--paper);
+}
+
+.book-badge.on {
+  background: var(--paper);
+  color: var(--on-paper);
+}
+
+.book-badge.real {
+  border-color: var(--border);
+  color: var(--text-2);
+}
+
+.small-badge {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.roll-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roll-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in srgb, var(--loss) 50%, var(--border));
+  background: color-mix(in srgb, var(--loss) 6%, transparent);
+}
+
+.roll-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.roll-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: var(--loss);
+  color: var(--bg);
+}
+
+.roll-form p {
+  margin: 0;
+}
+
+.candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+/* ---------- notifications ---------- */
+
+.notif-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.notif-panel p {
+  margin: 0;
+}
+
+.notif-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notif-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.notif-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--loss);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.notif-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.notif-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notif-body {
+  white-space: pre-line;
+  font-size: 0.85rem;
+  margin: 4px 0 !important;
+}
+.why summary { cursor: pointer; color: var(--accent); font-size: 0.8rem; }

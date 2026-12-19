@@ -3,6 +3,7 @@ import { api, ApiError } from '../api'
 import { useMe } from '../auth'
 import { alerting } from './logic'
 import NewPairForm from './NewPairForm'
+import NotificationsPanel from './NotificationsPanel'
 import PairCard from './PairCard'
 import type { GroupRow } from '../decision/types'
 import type { Listing } from './types'
@@ -40,7 +41,9 @@ export default function SwapsPage() {
   }, [load])
 
   const pairs = data?.pairs ?? []
-  const hot = alerting(pairs)
+  // Ready means every switch check passed (same as the Decision tab); the edge alone is not enough.
+  const hot = pairs.filter((p) => checks[p.id]?.checklists.some((c) => c.all_pass))
+  const blocked = alerting(pairs).filter((p) => !hot.includes(p))
 
   return (
     <div className="page page-wide swaps-page">
@@ -60,9 +63,15 @@ export default function SwapsPage() {
 
       {hot.length > 0 && (
         <p className="msg msg-ok swap-alert" role="status">
-          {hot.map((p) => p.name).join(', ')}: past the alert: swap suggested.
+          {hot.map((p) => p.name).join(', ')}: every check passes: swap ready.
         </p>
       )}
+      {blocked.length > 0 && (
+        <p className="msg msg-warn" role="status">
+          {blocked.map((p) => p.name).join(', ')}: past the money alert, but blocked by a check. See the Checks column.
+        </p>
+      )}
+      <NotificationsPanel />
       {data?.detail && <p className="msg msg-warn">{data.detail}</p>}
       {error && <p className="msg msg-error">{error}</p>}
 
