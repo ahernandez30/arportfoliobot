@@ -40,7 +40,7 @@ export default function SwapsPage() {
     <div className="page page-wide swaps-page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Swaps</h1>
+          <h1 className="page-title">Option Charts</h1>
           <p className="muted">
             Rotate capital between up to five option contracts: sell your Real Position when it is rich against another, and come back
             to your home contract with the same count, keeping the difference as cash. The Real Position is priced at the bid, the others at the ask.

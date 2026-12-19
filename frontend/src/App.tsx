@@ -44,7 +44,8 @@ export default function App() {
             <Route path="charts" element={<ChartsPage />} />
             <Route path="master" element={<MasterChartPage />} />
             <Route path="backtest" element={<BacktestPage />} />
-            <Route path="swaps" element={<SwapsPage />} />
+            <Route path="option-charts" element={<SwapsPage />} />
+            <Route path="swaps" element={<Navigate to="/option-charts" replace />} />
             <Route path="config" element={<Navigate to="/config/profile" replace />} />
             <Route path="config/:section" element={<ConfigPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
