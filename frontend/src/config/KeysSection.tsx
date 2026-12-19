@@ -46,10 +46,14 @@ function KeyRow({ provider, onChange }: { provider: KeyProvider; onChange: (l: K
       {editing ? (
         <form className="form" onSubmit={save}>
           <div className="grid-2">
-            <Field label="Key / access token" hint="Stored encrypted. It is never shown again, only its last 4 characters.">
+            <Field label={provider.id === 'gmail' ? 'Google app password' : 'Key / access token'}
+              hint={provider.id === 'gmail'
+                ? 'Make one in your Google account: Security → 2-Step Verification → App passwords. Stored encrypted; never shown again.'
+                : 'Stored encrypted. It is never shown again, only its last 4 characters.'}>
               <input className="input num" type="password" autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} />
             </Field>
-            <Field label="Account number (optional)" hint="Not secret. Needed later for placing orders.">
+            <Field label={provider.id === 'gmail' ? 'Gmail address' : 'Account number (optional)'}
+              hint={provider.id === 'gmail' ? 'The Gmail account the notifications are sent from.' : 'Not secret. Needed later for placing orders.'}>
               <input className="input num" autoComplete="off" spellCheck={false} maxLength={64} value={accountId} onChange={(e) => setAccountId(e.target.value)} />
             </Field>
           </div>

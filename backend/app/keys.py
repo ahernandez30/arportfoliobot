@@ -10,6 +10,9 @@ PROVIDERS = {
     "tradier": "Tradier (live account)",
     "tradier_sandbox": "Tradier (sandbox / practice)",
     "databento": "Databento",
+    # Sends the site's email notifications from the user's Gmail: the account box holds the Gmail address,
+    # the key box a Google app password (Google account -> Security -> App passwords).
+    "gmail": "Gmail (sends your email notifications)",
 }
 
 

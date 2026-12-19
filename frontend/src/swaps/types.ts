@@ -79,10 +79,11 @@ export type PairView = {
   legs: Partial<Record<LegKey, LegView>>
   targets: Target[]
   best: LegKey | null
+  roll_due: LegKey[]
   position: { held_value_bid: number | null; held_value_mid: number | null; cash: number; total_bid: number | null; cost: number | null; result: number | null }
 }
 
-export type LegInfo = { key: LegKey; contract: string; underlying: string; option_type: OptionType; strike: number; expiration: string; ref_qty: number; label: string }
+export type LegInfo = { key: LegKey; contract: string; underlying: string; option_type: OptionType; strike: number; expiration: string; ref_qty: number; label: string; opened_dte: number | null; opened_otm_pct: number | null }
 
 export type SwapEventRow = {
   id: number
@@ -98,6 +99,34 @@ export type SwapEventRow = {
   fees: number
   cash_change: number
   note: string
+  kind: 'swap' | 'roll'
+  auto: boolean
+}
+
+export type CandidateRow = {
+  id: number
+  contract: string
+  underlying: string
+  option_type: OptionType
+  strike: number
+  expiration: string
+  score: number
+  found_at: string | null
+  label: string
+  dte: number
+  otm_pct: number
+  bid: number
+  ask: number
+  mid: number
+  spread_pct: number
+  open_interest: number | null
+  volume: number | null
+  iv: number
+  iv_median: number
+  iv_high: number
+  iv_low: number | null
+  iv_percentile: number | null
+  history_days: number
 }
 
 /** A swap group: two to five contracts, one of them the Real Position (`held`). */
@@ -116,12 +145,21 @@ export type Pair = {
   note: string
   created_at: string | null
   legs: LegInfo[]
+  book: 'real' | 'paper'
+  auto: boolean
+  source_id: number | null
+  roll_at_dte: number
+  last_auto_at: string | null
+  candidates: CandidateRow[]
+  scanned: string | null
   swaps: number
   events: SwapEventRow[]
   view: PairView | null
 }
 
-export type Listing = { as_of: string; realtime: boolean; detail: string | null; pairs: Pair[]; max_legs: number }
+export type Listing = { as_of: string; realtime: boolean; detail: string | null; pairs: Pair[]; max_legs: number; scan?: { new: number } }
+
+export type RollPreview = { underlying: string; option_type: OptionType; strike: number; expiration: string; contract: string; bid: number; ask: number; dte: number; otm_pct: number | null; label: string; old_bid: number | null; old_ask: number | null; held: boolean; qty: number }
 
 export type Candidate = {
   contract: string

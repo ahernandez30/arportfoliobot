@@ -3,6 +3,7 @@ import { api, ApiError } from '../api'
 import { useMe } from '../auth'
 import { alerting } from './logic'
 import NewPairForm from './NewPairForm'
+import NotificationsPanel from './NotificationsPanel'
 import PairCard from './PairCard'
 import type { Listing } from './types'
 import './swaps.css'
@@ -57,6 +58,7 @@ export default function SwapsPage() {
           {hot.map((p) => p.name).join(', ')}: past the alert: swap suggested.
         </p>
       )}
+      <NotificationsPanel />
       {data?.detail && <p className="msg msg-warn">{data.detail}</p>}
       {error && <p className="msg msg-error">{error}</p>}
 

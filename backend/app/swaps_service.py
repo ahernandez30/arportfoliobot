@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import swaps
 from app.marketdata.bars import NY
 from app.marketdata.base import MarketData, MarketDataError
-from app.models import LEG_KEYS, OptionIvMark, SwapEvent, SwapLeg, SwapMark, SwapPair
+from app.models import LEG_KEYS, OptionIvMark, SwapCandidate, SwapEvent, SwapLeg, SwapMark, SwapPair
 
 log = logging.getLogger("arpb.swaps")
 
@@ -21,7 +21,13 @@ MIN_HISTORY = 5  # fewer stored days with a volatility than this and the history
 
 def leg_info(lg: SwapLeg) -> dict:
     return {"key": lg.key, "contract": lg.contract, "underlying": lg.underlying, "option_type": lg.option_type,
-            "strike": float(lg.strike), "expiration": lg.expiration, "ref_qty": int(lg.ref_qty)}
+            "strike": float(lg.strike), "expiration": lg.expiration, "ref_qty": int(lg.ref_qty),
+            "opened_dte": lg.opened_dte, "opened_otm_pct": lg.opened_otm_pct}
+
+
+def candidates(db: Session, user_id: int, pair_id: int) -> list[SwapCandidate]:
+    return list(db.scalars(select(SwapCandidate).where(SwapCandidate.user_id == user_id, SwapCandidate.pair_id == pair_id,
+                                                       SwapCandidate.status == "new").order_by(SwapCandidate.score.desc())))
 
 
 def pairs(db: Session, user_id: int, include_archived: bool = False) -> list[SwapPair]:
@@ -187,8 +193,10 @@ def analyse(p: SwapPair, ls: list[SwapLeg], oq: dict, uq: dict, hist: dict[str, 
     mid_value = held.mid * p.held_qty * swaps.MULT if held is not None and held.mid is not None else None
     total = (held_value + float(p.cash)) if held_value is not None else None
     cost = float(p.home_cost) * p.home_qty * swaps.MULT if p.home_cost is not None else None
+    roll_due = [lg.key for lg in ls if (lg.expiration - today).days <= p.roll_at_dte]
     return {
         "legs": {k: swaps.as_dict(v) for k, v in built.items()},
+        "roll_due": roll_due,
         "targets": targets,
         "best": best["leg"] if best else None,
         "position": {"held_value_bid": held_value, "held_value_mid": mid_value, "cash": float(p.cash),
@@ -201,9 +209,15 @@ def label(lg: SwapLeg) -> str:
     return swaps.contract_label(lg.underlying, lg.option_type, float(lg.strike), lg.expiration)
 
 
-def pair_dict(p: SwapPair, ls: list[SwapLeg], evs: list[SwapEvent]) -> dict:
+def pair_dict(p: SwapPair, ls: list[SwapLeg], evs: list[SwapEvent], cands: list[SwapCandidate] | None = None) -> dict:
     return {
         "id": p.id, "name": p.name, "status": p.status, "home": p.home, "held": p.held,
+        "book": p.book, "auto": p.auto, "source_id": p.source_id, "roll_at_dte": int(p.roll_at_dte),
+        "last_auto_at": p.last_auto_at.isoformat() if p.last_auto_at else None,
+        "candidates": [{"id": c.id, "contract": c.contract, "underlying": c.underlying, "option_type": c.option_type,
+                        "strike": float(c.strike), "expiration": c.expiration.isoformat(), "score": c.score,
+                        "found_at": c.found_at.isoformat() if c.found_at else None, **c.data} for c in (cands or [])],
+        "scanned": (p.alert_state or {}).get("scanned"),
         "home_qty": int(p.home_qty), "held_qty": int(p.held_qty),
         "cash": float(p.cash), "home_cost": float(p.home_cost) if p.home_cost is not None else None,
         "alert_usd": float(p.alert_usd), "fee_per_contract": float(p.fee_per_contract), "note": p.note,
@@ -215,7 +229,7 @@ def pair_dict(p: SwapPair, ls: list[SwapLeg], evs: list[SwapEvent]) -> dict:
             {"id": e.id, "at": e.at.isoformat(), "from_leg": e.from_leg, "to_leg": e.to_leg,
              "from_label": e.from_label, "to_label": e.to_label, "sold_qty": int(e.sold_qty),
              "sold_price": float(e.sold_price), "bought_qty": int(e.bought_qty), "bought_price": float(e.bought_price),
-             "fees": float(e.fees), "cash_change": float(e.cash_change), "note": e.note}
+             "fees": float(e.fees), "cash_change": float(e.cash_change), "note": e.note, "kind": e.kind, "auto": e.auto}
             for e in evs
         ],
     }
@@ -258,6 +272,19 @@ def undo_last(db: Session, p: SwapPair, ls: list[SwapLeg]) -> bool:
         return False
     ev = evs[-1]
     by_key = {lg.key: lg for lg in ls}
+    if ev.kind == "roll":
+        lg = by_key.get(ev.from_leg)
+        if lg is not None:
+            d = ev.detail or {}
+            lg.contract, lg.strike = d["contract"], Decimal(d["strike"])
+            lg.expiration = date.fromisoformat(d["expiration"])
+            lg.ref_qty = d["ref_qty"]
+        p.held_qty = ev.prev_held_qty
+        p.home_qty = ev.prev_home_qty
+        p.cash = Decimal(p.cash) - ev.cash_change
+        db.delete(ev)
+        p.updated_at = datetime.now(timezone.utc)
+        return True
     p.held = ev.from_leg
     p.held_qty = ev.prev_held_qty
     if ev.from_leg in by_key:

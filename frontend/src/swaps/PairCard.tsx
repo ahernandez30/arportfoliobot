@@ -4,6 +4,7 @@ import { StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { formatMoney } from '../money'
+import { AutomationBar, CandidatesPanel, RollBanner } from './AutomationPanel'
 import HistoryCharts from './HistoryCharts'
 import LegPicker, { type PickedLeg } from './LegPicker'
 import { DIRECTION_WORD, LEG_COLORS, formatCount, formatIv, formatPctPlain, formatPts, ivWord, maxBuy, ordinal, rangePos, swapCash } from './logic'
@@ -285,7 +286,7 @@ function Settings({ pair, onSaved, onClose, maxLegs }: { pair: Pair; onSaved: (l
   )
 }
 
-type Panel = 'none' | 'ticket' | 'real' | 'charts' | 'history' | 'settings'
+type Panel = 'none' | 'ticket' | 'real' | 'charts' | 'history' | 'settings' | 'candidates'
 
 export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSaved: (l: Listing) => void; maxLegs: number }) {
   const [panel, setPanel] = useState<Panel>('charts')
@@ -295,7 +296,7 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? 'none' : p))
 
   async function undo() {
-    if (!window.confirm('Undo the last recorded swap? The group goes back to the Real Position it had before it.')) return
+    if (!window.confirm('Undo the last recorded swap or roll? The group goes back to what it had before it.')) return
     await action.run(async () => onSaved(await api<Listing>('POST', `/api/swaps/${pair.id}/undo`)))
   }
 
@@ -324,9 +325,9 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
     <div className={`panel pair-card ${VERDICT_CLASS[verdict.verdict]}`}>
       <div className="pair-head">
         <div>
-          <h2>{pair.name}</h2>
+          <h2>{pair.name}{pair.book === 'paper' && <span className="book-badge small-badge">Paper</span>}</h2>
           <p className="real-line">
-            <span className="real-badge">Real Position</span>
+            <span className="real-badge">{pair.book === 'paper' ? 'Paper Position' : 'Real Position'}</span>
             <LegTag k={pair.held} /> <b>{pair.held_qty} × {held?.label}</b>
             {pair.held === pair.home ? <span className="muted small"> (home)</span> : <span className="muted small"> · home is {pair.home_qty} × {homeInfo?.label}</span>}
             <button className="link-btn small" onClick={() => toggle('real')}>change</button>
@@ -338,6 +339,8 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
         </div>
       </div>
       {panel === 'real' && <RealPositionForm pair={pair} onSaved={onSaved} onClose={() => setPanel('none')} />}
+      <AutomationBar pair={pair} onSaved={onSaved} />
+      {v.roll_due.map((k) => <RollBanner key={`${k}-${pair.legs.find((l) => l.key === k)?.contract}`} pair={pair} legKey={k} onSaved={onSaved} />)}
 
       {targets.length > 0 && (
         <div className="table-wrap">
@@ -439,23 +442,26 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
         <button className={`btn btn-small ${panel === 'ticket' ? 'btn-primary' : ''}`} onClick={() => toggle('ticket')} disabled={!sel}>Record a swap{sel ? ` → ${sel.leg.toUpperCase()}` : ''}</button>
         <button className={`btn btn-small ${panel === 'real' ? 'btn-primary' : ''}`} onClick={() => toggle('real')}>Real Position</button>
         <button className={`btn btn-small ${panel === 'charts' ? 'btn-primary' : ''}`} onClick={() => toggle('charts')}>Charts</button>
-        <button className={`btn btn-small ${panel === 'history' ? 'btn-primary' : ''}`} onClick={() => toggle('history')}>Swaps ({pair.swaps})</button>
+        <button className={`btn btn-small ${panel === 'candidates' ? 'btn-primary' : ''}`} onClick={() => toggle('candidates')}>Suggested contracts{pair.candidates.length ? ` (${pair.candidates.length})` : ''}</button>
+        <button className={`btn btn-small ${panel === 'history' ? 'btn-primary' : ''}`} onClick={() => toggle('history')}>Swaps & rolls ({pair.swaps})</button>
         <button className={`btn btn-small ${panel === 'settings' ? 'btn-primary' : ''}`} onClick={() => toggle('settings')}>Contracts & settings</button>
       </div>
       <StatusLine status={action.status} />
       {panel === 'ticket' && sel && <SwapTicket key={`${pair.held}-${pair.swaps}-${sel.leg}`} pair={pair} target={sel} onSaved={(l) => { setPanel('none'); setPicked(null); onSaved(l) }} />}
       {panel === 'charts' && <HistoryCharts pair={pair} />}
+      {panel === 'candidates' && <CandidatesPanel pair={pair} onSaved={onSaved} maxLegs={maxLegs} />}
       {panel === 'settings' && <Settings pair={pair} onSaved={onSaved} onClose={() => setPanel('none')} maxLegs={maxLegs} />}
       {panel === 'history' && (
         <div className="swap-history">
           {pair.events.length === 0 ? <p className="muted">No swaps recorded yet.</p> : (
             <div className="table-wrap">
               <table className="table compact">
-                <thead><tr><th>When</th><th>Sold</th><th className="right">Price</th><th>Bought</th><th className="right">Price</th><th className="right">Fees</th><th className="right">Cash</th><th>Note</th></tr></thead>
+                <thead><tr><th>When</th><th>What</th><th>Sold</th><th className="right">Price</th><th>Bought</th><th className="right">Price</th><th className="right">Fees</th><th className="right">Cash</th><th>Note</th></tr></thead>
                 <tbody>
                   {[...pair.events].reverse().map((e) => (
                     <tr key={e.id}>
                       <td>{new Date(e.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+                      <td>{e.kind === 'roll' ? 'Roll' : 'Swap'}{e.auto && <span className="badge">auto</span>}</td>
                       <td><LegTag k={e.from_leg} /> {e.sold_qty} × {e.from_label}</td>
                       <td className="num right">{formatPrice(e.sold_price)}</td>
                       <td><LegTag k={e.to_leg} /> {e.bought_qty} × {e.to_label}</td>
@@ -469,7 +475,7 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
               </table>
             </div>
           )}
-          {pair.events.length > 0 && <button className="btn btn-small btn-danger" onClick={() => void undo()}>Undo last swap</button>}
+          {pair.events.length > 0 && <button className="btn btn-small btn-danger" onClick={() => void undo()}>Undo the last one</button>}
         </div>
       )}
     </div>
