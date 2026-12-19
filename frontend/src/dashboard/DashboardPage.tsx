@@ -3,12 +3,14 @@ import { Link } from 'react-router'
 import ReactGridLayout, { useContainerWidth } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
-import { api, type PaperSummary, type Totals as TotalsData } from '../api'
+import { api, type PaperSummary } from '../api'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { useMe } from '../auth'
 import ChartPanel from '../market/ChartPanel'
 import { Credits, MarketState } from '../market/MarketHeader'
 import { useSavedLayout } from '../market/useSaved'
+import MyPosition, { PositionTotals } from '../position/MyPosition'
+import { usePosition } from '../position/usePosition'
 import Watchlist from '../market/Watchlist'
 import { formatMoney } from '../money'
 import { addTile, applyPositions, COLS, removeTile, samePositions, stackOrder, TILE_INFO, updateTile, type Dashboard, type Tile, type TileKind } from './tiles'
@@ -16,58 +18,6 @@ import './dashboard.css'
 
 const ROW_HEIGHT = 40
 const PHONE_WIDTH = 700
-
-function Totals() {
-  const [t, setT] = useState<TotalsData | null>(null)
-  useEffect(() => {
-    const load = () => api<TotalsData>('GET', '/api/totals').then(setT).catch(() => undefined)
-    void load()
-    const timer = window.setInterval(load, 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const lt = t?.long_term
-  const items = [
-    {
-      label: 'Long-term capital',
-      value: lt?.has_records ? formatMoney(lt.total) : '—',
-      note: lt?.has_records ? `${formatMoney(lt.gain, true)} total gain` : 'Add positions in Capital Tracking',
-      cls: '',
-      to: '/capital',
-    },
-    {
-      label: 'Short-term account',
-      value: t?.short_term.has_records ? formatMoney(t.short_term.value) : '—',
-      note: t?.short_term.has_records ? 'Real trades, Account Manager' : 'Add deposits in Account Manager',
-      cls: '',
-      to: '/accounts',
-    },
-    {
-      label: 'Paper account',
-      value: t ? formatMoney(t.paper.total) : '—',
-      note: t ? `${formatMoney(t.paper.cash)} cash` : '',
-      cls: '',
-      to: '/live',
-    },
-    {
-      label: 'Open profit or loss',
-      value: t ? formatMoney(t.paper.open_pl, true) : '—',
-      note: t ? `Paper, ${t.paper.open_positions} open position${t.paper.open_positions === 1 ? '' : 's'}` : '',
-      cls: t ? changeClass(t.paper.open_pl) : '',
-      to: '/live',
-    },
-  ]
-  return (
-    <div className="totals">
-      {items.map((i) => (
-        <div key={i.label} className="stat">
-          <span className="stat-label">{i.to ? <Link to={i.to}>{i.label}</Link> : i.label}</span>
-          <span className={`stat-value num ${i.cls}`}>{i.value}</span>
-          <span className="muted stat-note">{i.note}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
 
 function OpenTrades() {
   const [s, setS] = useState<PaperSummary | null>(null)
@@ -105,7 +55,7 @@ function OpenTrades() {
 function TileBody({ tile, onChange, onPickSymbol }: { tile: Tile; onChange: (c: Partial<Tile>) => void; onPickSymbol: (s: string) => void }) {
   switch (tile.kind) {
     case 'totals':
-      return <Totals />
+      return null
     case 'watchlist':
       return <Watchlist onPick={onPickSymbol} />
     case 'chart':
@@ -126,13 +76,16 @@ export default function DashboardPage() {
   const ticker = me.settings.watchlist.default_ticker
   const { value, update, replace, error } = useSavedLayout<Dashboard>('/api/layouts/dashboard')
   const [editing, setEditing] = useState(false)
+  const [positionOpen, setPositionOpen] = useState(false)
+  const pos = usePosition()
   const [adding, setAdding] = useState<TileKind>('chart')
   const { width, containerRef, mounted } = useContainerWidth()
-  const tiles = value?.tiles ?? []
+  // Account totals now live in the My Position strip at the top, so an old "totals" tile is not drawn.
+  const tiles = (value?.tiles ?? []).filter((t) => t.kind !== 'totals')
   const phone = mounted && width < PHONE_WIDTH
 
   function save(next: Tile[]) {
-    update({ tiles: next })
+    update({ tiles: next.filter((t) => t.kind !== 'totals') })
   }
 
   function pickSymbol(symbol: string) {
@@ -166,7 +119,23 @@ export default function DashboardPage() {
       <div className="page-head">
         <h1 className="page-title">Dashboard</h1>
         <MarketState />
+        <div className="actions">
+          <button className={`btn position-btn ${positionOpen ? '' : 'btn-primary'}`} onClick={() => setPositionOpen((o) => !o)}>
+            My Position
+          </button>
+        </div>
       </div>
+      <div className="panel position-strip">
+        <div className="position-strip-head">
+          <h2>My Position</h2>
+          {pos.error && <span className="msg msg-error">{pos.error}</span>}
+          {pos.data && pos.data.totals.count === 0 && !positionOpen && (
+            <button className="btn btn-small" onClick={() => setPositionOpen(true)}>Add your cash, shares and contracts</button>
+          )}
+        </div>
+        <PositionTotals data={pos.data} />
+      </div>
+      <MyPosition data={pos.data} onSaved={pos.setData} open={positionOpen} onClose={() => setPositionOpen(false)} defaultSymbol={ticker || 'TSLA'} />
       <div className="actions">
         {!phone && (
           <button className={`btn btn-small ${editing ? 'btn-primary' : ''}`} onClick={() => setEditing((e) => !e)}>
@@ -176,7 +145,7 @@ export default function DashboardPage() {
         {editing && (
           <>
             <select className="select select-small" value={adding} onChange={(e) => setAdding(e.target.value as TileKind)} aria-label="Tile to add">
-              {(Object.keys(TILE_INFO) as TileKind[]).map((k) => (
+              {(Object.keys(TILE_INFO) as TileKind[]).filter((k) => k !== 'totals').map((k) => (
                 <option key={k} value={k}>
                   {TILE_INFO[k].label}
                 </option>

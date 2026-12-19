@@ -844,3 +844,41 @@ class OptionIvMark(Base):
     open_interest: Mapped[float | None] = mapped_column(Float)
     volume: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(8))
+
+
+# ---------- My Position: what the user owns, the one place their capital is entered (Rafa, 2026-12-19) ----------
+
+HOLDING_KINDS = ("cash", "stock", "option")
+
+
+class Holding(Base):
+    """One thing the user owns: cash, shares of a stock or fund, or option contracts. The account total
+    is the cash plus everything else at today's market price."""
+
+    __tablename__ = "holdings"
+    __table_args__ = (
+        CheckConstraint("kind IN ('cash', 'stock', 'option')", name="holdings_kind_check"),
+        CheckConstraint(
+            "(kind = 'option' AND option_type IN ('call', 'put') AND strike > 0 AND expiration IS NOT NULL AND symbol <> '')"
+            " OR (kind = 'stock' AND option_type IS NULL AND strike IS NULL AND expiration IS NULL AND symbol <> '')"
+            " OR (kind = 'cash' AND option_type IS NULL AND strike IS NULL AND expiration IS NULL)",
+            name="holdings_contract_check",
+        ),
+        CheckConstraint("quantity > 0", name="holdings_quantity_check"),
+        CheckConstraint("cost IS NULL OR cost >= 0", name="holdings_cost_check"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    symbol: Mapped[str] = mapped_column(String(16), default="")  # empty for cash
+    option_type: Mapped[str | None] = mapped_column(String(4))
+    strike: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    expiration: Mapped[date | None] = mapped_column(Date)
+    # Dollars for cash, shares for stock, contracts for options.
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    # What one share (stock) or one share of the contract (option, 5.20 = $520 a contract) cost. Optional.
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    label: Mapped[str] = mapped_column(String(80), default="")  # e.g. "Tradier cash", "Bank"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

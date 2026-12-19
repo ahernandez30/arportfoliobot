@@ -1,0 +1,68 @@
+/* My Position (Dashboard). */
+
+.position-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.position-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.position-strip-head h2 {
+  margin: 0;
+}
+
+.position-totals .stat-big .stat-value {
+  font-size: 1.8rem;
+}
+
+.position-totals.compact .stat-big .stat-value {
+  font-size: 1.3rem;
+}
+
+.my-position {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.my-position .page-head p {
+  margin: 4px 0 0;
+  max-width: 80ch;
+}
+
+.holding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.holding-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.holding-form-head h3 {
+  margin: 0;
+}
+
+.holdings-table td:first-child {
+  white-space: nowrap;
+}
+
+.position-btn {
+  font-weight: 650;
+}
