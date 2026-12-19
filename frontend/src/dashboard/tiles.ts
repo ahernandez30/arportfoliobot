@@ -1,7 +1,7 @@
 /** Dashboard tiles: their shapes and the layout arithmetic (pure, tested). */
 import type { Timeframe } from '../market/bars'
 
-export type TileKind = 'totals' | 'watchlist' | 'chart' | 'trades'
+export type TileKind = 'totals' | 'watchlist' | 'chart' | 'trades' | 'contracts'
 
 export type Tile = {
   id: string
@@ -12,6 +12,7 @@ export type Tile = {
   h: number
   symbol?: string | null
   timeframe?: Timeframe | null
+  contracts?: string[] | null
 }
 
 export type Dashboard = { tiles: Tile[] }
@@ -24,6 +25,7 @@ export const TILE_INFO: Record<TileKind, { label: string; w: number; h: number; 
   watchlist: { label: 'Watchlist', w: 6, h: 10, minW: 4, minH: 4 },
   chart: { label: 'Chart', w: 6, h: 10, minW: 4, minH: 6 },
   trades: { label: 'Open trades', w: 12, h: 5, minW: 4, minH: 3 },
+  contracts: { label: 'Contract watchlist', w: 12, h: 9, minW: 6, minH: 5 },
 }
 
 type Pos = { i: string; x: number; y: number; w: number; h: number }
@@ -60,6 +62,7 @@ export function addTile(tiles: Tile[], kind: TileKind, ticker: string): Tile[] {
   const bottom = tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0)
   const tile: Tile = { id: newId(kind, tiles), kind, x: 0, y: bottom, w: info.w, h: info.h }
   if (kind === 'chart') Object.assign(tile, { symbol: ticker, timeframe: '1D' })
+  if (kind === 'contracts') tile.contracts = []
   return [...tiles, tile]
 }
 

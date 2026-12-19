@@ -12,7 +12,9 @@ Timeframe = Literal["1m", "5m", "15m", "30m", "1h", "1D", "1W"]
 assert set(Timeframe.__args__) == set(TIMEFRAMES)
 
 GRID_COLS = 12
-TILE_KINDS = ("totals", "watchlist", "chart", "trades")
+TILE_KINDS = ("totals", "watchlist", "chart", "trades", "contracts")
+OCC_RE = r"^[A-Z]{1,6}\d{6}[CP]\d{8}$"
+MAX_TILE_CONTRACTS = 40
 
 
 def _symbol(v: object) -> str:
@@ -42,7 +44,7 @@ class ChartsLayout(_Strict):
 
 class Tile(_Strict):
     id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
-    kind: Literal["totals", "watchlist", "chart", "trades"]
+    kind: Literal["totals", "watchlist", "chart", "trades", "contracts"]
     x: int = Field(ge=0, lt=GRID_COLS)
     y: int = Field(ge=0, le=1000)
     w: int = Field(ge=2, le=GRID_COLS)
@@ -50,6 +52,23 @@ class Tile(_Strict):
     # Only for chart tiles.
     symbol: str | None = None
     timeframe: Timeframe | None = None
+    # Only for contract watchlists: the option contracts it tracks (OCC symbols, e.g. TSLA280121C00500000).
+    contracts: list[str] | None = Field(None, max_length=40)
+
+    @field_validator("contracts")
+    @classmethod
+    def _contracts(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        import re
+        out: list[str] = []
+        for c in v:
+            c = str(c).strip().upper()
+            if not re.match(OCC_RE, c):
+                raise ValueError("not an option contract symbol")
+            if c not in out:
+                out.append(c)
+        return out
 
     @field_validator("symbol", mode="before")
     @classmethod

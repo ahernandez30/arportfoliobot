@@ -187,3 +187,84 @@ async def watchlist(cache: TTLCache, user_id: int, md: MarketData, symbols: list
 
     all_refs = await asyncio.gather(*(refs_for(s) for s in symbols))
     return [watchlist_row(s, quotes.get(s), r) for s, r in zip(symbols, all_refs)]
+
+
+# ---------- contract watchlist ----------
+
+import re as _re
+
+CONTRACT_PERIODS = ("1W", "1M", "3M", "6M")
+_OCC = _re.compile(r"^([A-Z]{1,6})(\d{2})(\d{2})(\d{2})([CP])(\d{8})$")
+
+
+def parse_occ(symbol: str) -> dict | None:
+    """TSLA280121C00500000 -> TSLA, 2028-01-21, call, 500."""
+    m = _OCC.match(symbol)
+    if not m:
+        return None
+    root, yy, mm, dd, cp, k = m.groups()
+    try:
+        exp = date(2000 + int(yy), int(mm), int(dd))
+    except ValueError:
+        return None
+    return {"underlying": root, "expiration": exp, "option_type": "call" if cp == "C" else "put", "strike": int(k) / 1000}
+
+
+def contract_label(info: dict) -> str:
+    return f"{info['underlying']} {info['strike']:g}{'C' if info['option_type'] == 'call' else 'P'} {info['expiration']:%b %d %Y}"
+
+
+async def contract_refs(cache: TTLCache, user_id: int, md: MarketData, contract: str, today: date) -> dict[str, float | None]:
+    """The contract's closing price 1 week, 1 month, 3 months and 6 months ago (or its first close, if it
+    has traded for less time than that). They only change once a day."""
+    key = (user_id, "contract-refs", contract, today)
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    refs = {"1W": today - timedelta(days=7), "1M": months_back(today, 1), "3M": months_back(today, 3), "6M": months_back(today, 6)}
+    closes = await md.daily_closes(contract, min(refs.values()) - timedelta(days=10), today)
+    result = {p: close_on_or_before(closes, d) for p, d in refs.items()}
+    cache.put(key, result, 3600)
+    return result
+
+
+async def contract_watchlist(cache: TTLCache, user_id: int, md: MarketData, contracts: list[str]) -> list[dict]:
+    """Each contract's price now (middle of bid and ask, else the last trade) and how much it moved
+    since yesterday's close and the closes 1 week, 1 month, 3 months and 6 months ago."""
+    today = datetime.now(NY).date()
+    quotes = await md.quotes(contracts) if contracts else {}
+    infos = {c: parse_occ(c) for c in contracts}
+    unders = sorted({i["underlying"] for i in infos.values() if i})
+    uq = await md.quotes(unders) if unders else {}
+
+    async def refs_for(c: str) -> dict:
+        if c not in quotes:
+            return {p: None for p in CONTRACT_PERIODS}
+        try:
+            return await contract_refs(cache, user_id, md, c, today)
+        except MarketDataError:
+            return {p: None for p in CONTRACT_PERIODS}
+
+    all_refs = await asyncio.gather(*(refs_for(c) for c in contracts))
+    rows = []
+    for c, refs in zip(contracts, all_refs):
+        q, info = quotes.get(c), infos.get(c)
+        price = None
+        if q is not None:
+            if q.bid is not None and q.ask and q.ask >= q.bid >= 0:
+                price = (q.bid + q.ask) / 2
+            else:
+                price = q.last
+        u = uq.get(info["underlying"]) if info else None
+        rows.append({
+            "contract": c, "found": q is not None,
+            "label": contract_label(info) if info else c,
+            "underlying": info["underlying"] if info else None,
+            "underlying_last": u.last if u else None,
+            "days_left": (info["expiration"] - today).days if info else None,
+            "price": price, "bid": q.bid if q else None, "ask": q.ask if q else None, "last": q.last if q else None,
+            "prev_close": q.prev_close if q else None, "volume": q.volume if q else None, "refs": refs,
+            "change": {"1D": pct_change(price, q.prev_close if q else None),
+                       **{p: pct_change(price, refs.get(p)) for p in CONTRACT_PERIODS}},
+        })
+    return rows

@@ -12,6 +12,7 @@ import { useSavedLayout } from '../market/useSaved'
 import MyPosition, { PositionTotals } from '../position/MyPosition'
 import { usePosition } from '../position/usePosition'
 import Watchlist from '../market/Watchlist'
+import ContractWatchlist from '../market/ContractWatchlist'
 import { formatMoney } from '../money'
 import { addTile, applyPositions, COLS, removeTile, samePositions, stackOrder, TILE_INFO, updateTile, type Dashboard, type Tile, type TileKind } from './tiles'
 import './dashboard.css'
@@ -52,7 +53,7 @@ function OpenTrades() {
   )
 }
 
-function TileBody({ tile, onChange, onPickSymbol }: { tile: Tile; onChange: (c: Partial<Tile>) => void; onPickSymbol: (s: string) => void }) {
+function TileBody({ tile, onChange, onPickSymbol, ticker }: { tile: Tile; onChange: (c: Partial<Tile>) => void; onPickSymbol: (s: string) => void; ticker: string }) {
   switch (tile.kind) {
     case 'totals':
       return null
@@ -68,6 +69,8 @@ function TileBody({ tile, onChange, onPickSymbol }: { tile: Tile; onChange: (c: 
       )
     case 'trades':
       return <OpenTrades />
+    case 'contracts':
+      return <ContractWatchlist contracts={tile.contracts ?? []} defaultSymbol={ticker || 'TSLA'} onChange={(contracts) => onChange({ contracts })} />
   }
 }
 
@@ -109,7 +112,7 @@ export default function DashboardPage() {
         )}
       </div>
       <div className="tile-body">
-        <TileBody tile={t} onChange={(c) => save(updateTile(tiles, t.id, c))} onPickSymbol={pickSymbol} />
+        <TileBody tile={t} onChange={(c) => save(updateTile(tiles, t.id, c))} onPickSymbol={pickSymbol} ticker={ticker} />
       </div>
     </div>
   )

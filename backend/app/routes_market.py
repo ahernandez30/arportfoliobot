@@ -121,6 +121,19 @@ async def get_watchlist(user: User = Depends(current_user), db: Session = Depend
     return {"realtime": md.realtime, "rows": rows}
 
 
+@router.get("/api/market/contracts")
+async def get_contract_watchlist(symbols: str = Query("", max_length=2000), user: User = Depends(current_user),
+                                 db: Session = Depends(get_db)) -> dict:
+    """A contract watchlist: price now and the change over 1 day, 1 week, 1 month, 3 months and 6 months."""
+    import re
+    wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()][:40]
+    if any(not re.match(layouts.OCC_RE, s) for s in wanted):
+        raise HTTPException(422, "That is not an option contract symbol.")
+    md = _provider(db, user)
+    rows = await _call(service.contract_watchlist(cache, user.id, md, wanted))
+    return {"realtime": md.realtime, "rows": rows}
+
+
 # ---------- layouts ----------
 
 

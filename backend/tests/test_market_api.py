@@ -197,3 +197,38 @@ def test_test_button_checks_a_real_price(fake_providers, monkeypatch):
     monkeypatch.setattr(md, "quotes", refused)
     r = c.post("/api/market/test")
     assert r.status_code == 409 and "did not accept the key" in r.json()["detail"]
+
+
+def test_contract_watchlist_tile_and_moves(fake_providers):
+    from datetime import datetime, timedelta
+
+    from app.marketdata.bars import NY
+    from app.marketdata.base import DailyClose, Quote
+
+    make_user("rafa@example.com")
+    c = signed_in("rafa@example.com")
+    c.put("/api/me/keys/tradier", json={"secret": "rafa-live-key-0001"})
+    today = datetime.now(NY).date()
+    exp = today + timedelta(days=400)
+    occ = f"TSLA{exp:%y%m%d}C00500000"
+    c.get("/api/market/quote?symbol=SPY")  # builds this user's provider
+    md = fake_providers[-1]
+    md._quotes[occ] = Quote(occ, last=41.0, prev_close=38.0, bid=40.0, ask=40.5)
+    md._closes[occ] = [DailyClose(today - timedelta(days=d), px) for d, px in
+                       ((250, 20.0), (188, 25.0), (100, 30.0), (30, 35.0), (7, 37.0), (1, 38.0))]
+    r = c.get(f"/api/market/contracts?symbols={occ.lower()}")
+    assert r.status_code == 200, r.text
+    row = r.json()["rows"][0]
+    assert row["label"] == f"TSLA 500C {exp:%b %d %Y}" and row["price"] == 40.25 and row["days_left"] == 400
+    ch = row["change"]
+    assert ch["1D"] == pytest.approx((40.25 - 38) / 38 * 100)
+    assert ch["1W"] == pytest.approx((40.25 - 37) / 37 * 100)
+    assert ch["6M"] == pytest.approx((40.25 - 25) / 25 * 100)
+    assert c.get("/api/market/contracts?symbols=TSLA").status_code == 422
+    # A contract watchlist tile keeps its contracts with the layout.
+    layout = c.get("/api/layouts/dashboard").json()
+    layout["tiles"].append({"id": "contracts-1", "kind": "contracts", "x": 0, "y": 30, "w": 6, "h": 8, "contracts": [occ, occ.lower()]})
+    saved = c.put("/api/layouts/dashboard", json=layout).json()
+    assert saved["tiles"][-1]["contracts"] == [occ]
+    layout["tiles"][-1]["contracts"] = ["NOTACONTRACT"]
+    assert c.put("/api/layouts/dashboard", json=layout).status_code == 422
