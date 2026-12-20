@@ -33,7 +33,8 @@ def _item_text(i: int, it: dict) -> str:
     return f"{i}. [{it['kind']}] {it['title']}\n{body}".strip()
 
 
-def parse(text: str) -> list[dict]:
+def parse_json(text: str) -> dict:
+    """The JSON object in Claude's answer (it sometimes adds a line before it)."""
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise ClaudeError("Claude did not answer with JSON.")
@@ -41,6 +42,13 @@ def parse(text: str) -> list[dict]:
         data = json.loads(m.group(0))
     except ValueError as exc:
         raise ClaudeError("Claude's answer was not valid JSON.") from exc
+    if not isinstance(data, dict):
+        raise ClaudeError("Claude's answer was not a JSON object.")
+    return data
+
+
+def parse(text: str) -> list[dict]:
+    data = parse_json(text)
     out = []
     for row in data.get("items") or []:
         try:

@@ -9,6 +9,7 @@ const TABS = [
   { to: '/option-charts', label: 'Option Charts', icon: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7' },
   { to: '/fundamentals', label: 'Fundamentals', icon: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5' },
   { to: '/technical', label: 'Technical Analysis', icon: 'M3 20h18M5 16l4-5 4 3 6-8M17 6h2v2' },
+  { to: '/decision', label: 'Decision', icon: 'M12 3v18M5 7h14M7 7l-3 7h6zM17 7l-3 7h6z' },
   { to: '/capital', label: 'Capital Tracking', icon: 'M4 19V9M10 19V5M16 19v-7M22 19H2' },
   { to: '/accounts', label: 'Account Manager', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7' },
   { to: '/live', label: 'Live Trader', icon: 'M13 2 4 14h7l-1 8 9-12h-7z' },

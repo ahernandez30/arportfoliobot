@@ -16,6 +16,7 @@ const LiveTraderPage = lazy(() => import('./live/LiveTraderPage'))
 const MasterChartPage = lazy(() => import('./master/MasterChartPage'))
 const BacktestPage = lazy(() => import('./backtest/BacktestPage'))
 const SwapsPage = lazy(() => import('./swaps/SwapsPage'))
+const DecisionPage = lazy(() => import('./decision/DecisionPage'))
 const TaPage = lazy(() => import('./ta/TaPage'))
 const FundamentalsPage = lazy(() => import('./fundamentals/FundamentalsPage'))
 
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="charts" element={<ChartsPage />} />
             <Route path="master" element={<MasterChartPage />} />
             <Route path="backtest" element={<BacktestPage />} />
+            <Route path="decision" element={<DecisionPage />} />
             <Route path="technical" element={<TaPage />} />
             <Route path="fundamentals" element={<FundamentalsPage />} />
             <Route path="option-charts" element={<SwapsPage />} />

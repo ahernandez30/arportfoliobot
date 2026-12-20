@@ -956,3 +956,17 @@ class TaDrawing(Base):
     points: Mapped[list] = mapped_column(JSONB)
     color: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DecisionNote(Base):
+    """Claude's plain-English explanation of one verdict. The key holds the verdict, score and day, so a
+    note is written once per verdict per day and a new one when the verdict changes."""
+
+    __tablename__ = "decision_notes"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="decision_notes_user_key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
