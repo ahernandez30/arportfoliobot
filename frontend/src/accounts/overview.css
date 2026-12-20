@@ -1,0 +1,17 @@
+.acct { display: grid; gap: 16px; margin-bottom: 24px; }
+.acct section.panel { display: grid; gap: 10px; margin: 0; align-content: start; min-width: 0; }
+.acct h2, .acct h3 { margin: 0; }
+.acct-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.acct-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .acct-cols { grid-template-columns: 1fr; } }
+.acct-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--border); }
+.acct-bar span { height: 100%; }
+.acct-bar span.cash, .acct-key.cash { background: color-mix(in srgb, var(--text-2) 45%, transparent); }
+.acct-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.acct .gain { color: var(--gain); }
+.acct .loss { color: var(--loss); }
+.acct .warn { color: var(--paper); }
+.acct-expiring { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.9rem; }
+.acct-expiring li.roll strong { color: var(--paper); }
+.acct-trades-head { margin-top: 8px; }
+.acct-trades-head h2 { margin: 0; }

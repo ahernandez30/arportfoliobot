@@ -10,6 +10,7 @@ import { changeClass, formatPct } from '../market/bars'
 import { formatMoney, formatQty, formatQuoted } from '../money'
 import { REASONS } from './reasons'
 import TradeEntry from './TradeEntry'
+import AccountOverview from './AccountOverview'
 
 type Mode = 'real' | 'paper'
 type Period = 'today' | 'week' | 'month' | 'year' | 'all' | 'custom'
@@ -116,6 +117,12 @@ export default function AccountsPage() {
     <section className="page page-wide">
       <div className="page-head">
         <h1 className="page-title">Account Manager</h1>
+      </div>
+
+      <AccountOverview />
+
+      <div className="page-head acct-trades-head">
+        <h2>Closed trades</h2>
         <div className="actions">
           {mode === 'paper' && <span className="badge badge-paper">PAPER</span>}
           <Segmented label="Paper or real" value={mode} onChange={(m) => { setMode(m); setSymbol(''); setOpen(null) }}
@@ -161,8 +168,8 @@ export default function AccountsPage() {
       {s && data && (
         <div className="panel">
           <div className="totals">
-            <Stat label={mode === 'paper' ? 'Paper account value' : 'Account value'} value={formatMoney(data.account_value)}
-              note={mode === 'paper' ? (data.account_value_estimated ? 'Cash plus open positions (some at cost)' : 'Cash plus open positions') : 'Money put in plus all real results'} />
+            <Stat label={mode === 'paper' ? 'Paper account value' : 'Trades account'} value={formatMoney(data.account_value)}
+              note={mode === 'paper' ? (data.account_value_estimated ? 'Cash plus open positions (some at cost)' : 'Cash plus open positions') : 'Deposits recorded here plus closed-trade results'} />
             <Stat label={`Result, ${PERIOD_LABEL[period]}`} value={formatMoney(s.total, true)} cls={changeClass(s.total)} note={`${s.count} trade${s.count === 1 ? '' : 's'}`} />
             <Stat label="Win rate" value={s.win_rate == null ? '—' : `${s.win_rate.toFixed(1)}%`} note={`${s.wins} won · ${s.losses} lost`} />
             <Stat label="Average win" value={formatMoney(s.average_win, true)} cls={changeClass(s.average_win)} />
