@@ -42,7 +42,7 @@ export default function SwapsPage() {
         <div>
           <h1 className="page-title">Option Charts</h1>
           <p className="muted">
-            Rotate capital between up to five option contracts: sell your Real Position when it is rich against another, and come back
+            Rotate capital between up to twelve option contracts: sell your Real Position when it is rich against another, and come back
             to your home contract with the same count, keeping the difference as cash. The Real Position is priced at the bid, the others at the ask.
           </p>
         </div>
@@ -64,7 +64,7 @@ export default function SwapsPage() {
 
       {data && pairs.length === 0 && !adding && (
         <div className="panel empty">
-          <p>No swap groups yet. Create one: pick two to five contracts and mark the one you hold now as your Real Position.</p>
+          <p>No swap groups yet. Create one: pick two to twelve contracts (or take a snapshot from the Dashboard) and mark the one you hold now as your Real Position.</p>
           <button className="btn btn-primary" onClick={() => setAdding(true)}>New group</button>
         </div>
       )}

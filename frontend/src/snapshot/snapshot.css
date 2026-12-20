@@ -1,0 +1,13 @@
+.snapshot-panel { display: grid; gap: 12px; margin-bottom: 16px; }
+.snap-quick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.snap-home { display: grid; gap: 14px; }
+.snap-picker { display: grid; gap: 6px; min-width: 0; }
+.snap-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.snap-fields .field { width: 220px; }
+.snap-chosen { display: flex; gap: 10px; align-items: center; font-size: 1.05rem; }
+.snap-summary { margin: 0; }
+.snap-table td { vertical-align: top; }
+.snap-flag { font-size: 0.75rem; color: var(--paper); }
+.snap-off td { opacity: 0.45; }
+.snap-saved { display: grid; gap: 8px; justify-items: start; }
+.snap-saved p { margin: 0; }

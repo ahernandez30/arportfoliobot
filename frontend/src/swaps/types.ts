@@ -1,6 +1,6 @@
 /** Shapes returned by /api/swaps (see backend app/swaps.py for what each number means). */
 
-export type LegKey = 'a' | 'b' | 'c' | 'd' | 'e'
+export type LegKey = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l'
 export type OptionType = 'call' | 'put'
 
 export type IvStats = {
@@ -100,7 +100,7 @@ export type SwapEventRow = {
   note: string
 }
 
-/** A swap group: two to five contracts, one of them the Real Position (`held`). */
+/** A swap group: two to twelve contracts, one of them the Real Position (`held`). */
 export type Pair = {
   id: number
   name: string

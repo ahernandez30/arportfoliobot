@@ -67,7 +67,10 @@ export function alerting(pairs: Pair[]): Pair[] {
 }
 
 /** One colour per contract of a group, the same everywhere on the page (table, chart, edge lines). */
-export const LEG_COLORS: Record<LegKey, string> = { a: '#4c8dff', b: '#ff8a3d', c: '#19b98a', d: '#a78bfa', e: '#f472b6' }
+export const LEG_COLORS: Record<LegKey, string> = {
+  a: '#4c8dff', b: '#ff8a3d', c: '#19b98a', d: '#a78bfa', e: '#f472b6', f: '#facc15',
+  g: '#22d3ee', h: '#fb7185', i: '#a3e635', j: '#e879f9', k: '#fdba74', l: '#94a3b8',
+}
 
 export const DIRECTION_WORD = { away: 'Swap away', home: 'Return home', across: 'Swap across' } as const
 

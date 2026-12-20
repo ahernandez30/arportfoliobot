@@ -8,7 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from app import (health, live, routes_admin, routes_auth, routes_auto, routes_backtest, routes_capital, routes_market,
-                 routes_fundamentals, routes_me, routes_paper, routes_position, routes_strategy, routes_swaps, routes_ta, routes_decision)
+                 routes_fundamentals, routes_me, routes_paper, routes_position, routes_strategy, routes_swaps, routes_ta, routes_decision, routes_snapshots)
 from app.config import get_settings
 from app.db import get_engine
 from app.errors import validation_handler
@@ -47,6 +47,7 @@ app.include_router(routes_position.router)
 app.include_router(routes_fundamentals.router)
 app.include_router(routes_ta.router)
 app.include_router(routes_decision.router)
+app.include_router(routes_snapshots.router)
 app.include_router(live.router)
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}

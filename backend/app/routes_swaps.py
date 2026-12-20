@@ -63,7 +63,7 @@ class LegIn(Strict):
 
 
 class NewGroup(Strict):
-    """Two to five contracts. `real` and `home` are positions in the list (0 = the first)."""
+    """Two to twelve contracts. `real` and `home` are positions in the list (0 = the first)."""
 
     name: str = Field("", max_length=80)
     legs: list[LegIn] = Field(min_length=2, max_length=MAX_LEGS)
@@ -90,9 +90,9 @@ class NewGroup(Strict):
 class GroupEdit(Strict):
     name: str | None = Field(None, max_length=80)
     status: Literal["active", "archived"] | None = None
-    held: Literal["a", "b", "c", "d", "e"] | None = None  # the real position
+    held: str | None = Field(None, pattern="^[a-l]$")  # the real position
     held_qty: int | None = Field(None, ge=0, le=MAX_QTY)
-    home: Literal["a", "b", "c", "d", "e"] | None = None
+    home: str | None = Field(None, pattern="^[a-l]$")
     home_qty: int | None = Field(None, gt=0, le=MAX_QTY)
     cash: Decimal | None = Field(None, ge=Decimal("-100000000"), le=Decimal("100000000"), decimal_places=2)
     home_cost: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
@@ -110,7 +110,7 @@ class SwapIn(Strict):
     and ask (bought); the count bought to the suggestion (as many as the money buys, or back to the home
     count going home)."""
 
-    to_leg: Literal["a", "b", "c", "d", "e"]
+    to_leg: str = Field(pattern="^[a-l]$")
     sell_price: Decimal | None = Field(None, ge=0, le=Decimal("100000"), decimal_places=4)
     buy_price: Decimal | None = Field(None, gt=0, le=Decimal("100000"), decimal_places=4)
     buy_qty: int | None = Field(None, gt=0, le=MAX_QTY)

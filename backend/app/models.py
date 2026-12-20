@@ -724,7 +724,7 @@ class DataJob(Base):
 
 # ---------- Swaps: rotating capital between option contracts (Rafa, 2026-12-19) ----------
 
-LEG_KEYS = ("a", "b", "c", "d", "e")  # up to five contracts in a group
+LEG_KEYS = tuple("abcdefghijkl")  # up to twelve contracts in a group (a snapshot can span the watchlist)
 
 
 class SwapPair(Base):
@@ -768,7 +768,7 @@ class SwapLeg(Base):
     __table_args__ = (
         UniqueConstraint("pair_id", "key", name="swap_legs_key_unique"),
         UniqueConstraint("pair_id", "contract", name="swap_legs_contract_unique"),
-        CheckConstraint("key IN ('a', 'b', 'c', 'd', 'e')", name="swap_legs_key_check"),
+        CheckConstraint("key ~ '^[a-l]$'", name="swap_legs_key_check"),
         CheckConstraint("option_type IN ('call', 'put')", name="swap_legs_type_check"),
         CheckConstraint("ref_qty >= 0", name="swap_legs_ref_check"),
     )

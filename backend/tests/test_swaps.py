@@ -249,15 +249,15 @@ def test_add_edit_and_remove_contracts(market):
     p = c.delete(f"/api/swaps/{pid}/legs/c").json()["pairs"][0]
     assert [lg["key"] for lg in p["legs"]] == ["a", "b"]
     assert c.delete(f"/api/swaps/{pid}/legs/b").status_code == 409  # at least two
-    # Five at most.
-    for strike in (510, 520, 530):
+    # Twelve at most.
+    for strike in range(510, 610, 10):
         extra = f"TSLA{EXP_A:%y%m%d}C00{strike}000"
         market._option_quotes[extra] = oq(extra, "TSLA", strike, EXP_A, 38.0, 38.5)
         assert c.post(f"/api/swaps/{pid}/legs", json={**LEG_A, "strike": strike}).status_code == 200
-    extra = f"TSLA{EXP_A:%y%m%d}C00540000"
-    market._option_quotes[extra] = oq(extra, "TSLA", 540, EXP_A, 37.0, 37.5)
-    r = c.post(f"/api/swaps/{pid}/legs", json={**LEG_A, "strike": 540})
-    assert r.status_code == 409 and "at most 5" in r.json()["detail"]
+    extra = f"TSLA{EXP_A:%y%m%d}C00610000"
+    market._option_quotes[extra] = oq(extra, "TSLA", 610, EXP_A, 37.0, 37.5)
+    r = c.post(f"/api/swaps/{pid}/legs", json={**LEG_A, "strike": 610})
+    assert r.status_code == 409 and "at most 12" in r.json()["detail"]
 
 
 def test_start_away_and_manual_prices(market):

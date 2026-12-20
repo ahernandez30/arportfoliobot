@@ -10,6 +10,7 @@ import ChartPanel from '../market/ChartPanel'
 import { Credits, MarketState } from '../market/MarketHeader'
 import { useSavedLayout } from '../market/useSaved'
 import MyPosition, { PositionTotals } from '../position/MyPosition'
+import SnapshotPanel from '../snapshot/SnapshotPanel'
 import { usePosition } from '../position/usePosition'
 import Watchlist from '../market/Watchlist'
 import ContractWatchlist from '../market/ContractWatchlist'
@@ -80,6 +81,7 @@ export default function DashboardPage() {
   const { value, update, replace, error } = useSavedLayout<Dashboard>('/api/layouts/dashboard')
   const [editing, setEditing] = useState(false)
   const [positionOpen, setPositionOpen] = useState(false)
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
   const pos = usePosition()
   const [adding, setAdding] = useState<TileKind>('chart')
   const { width, containerRef, mounted } = useContainerWidth()
@@ -123,6 +125,9 @@ export default function DashboardPage() {
         <h1 className="page-title">Dashboard</h1>
         <MarketState />
         <div className="actions">
+          <button className={`btn ${snapshotOpen ? 'btn-primary' : ''}`} onClick={() => setSnapshotOpen((o) => !o)}>
+            Add snapshot
+          </button>
           <button className={`btn position-btn ${positionOpen ? '' : 'btn-primary'}`} onClick={() => setPositionOpen((o) => !o)}>
             My Position
           </button>
@@ -138,6 +143,7 @@ export default function DashboardPage() {
         </div>
         <PositionTotals data={pos.data} />
       </div>
+      {snapshotOpen && <SnapshotPanel holdings={pos.data?.holdings ?? []} defaultSymbol={ticker || 'TSLA'} onClose={() => setSnapshotOpen(false)} />}
       <MyPosition data={pos.data} onSaved={pos.setData} open={positionOpen} onClose={() => setPositionOpen(false)} defaultSymbol={ticker || 'TSLA'} />
       <div className="actions">
         {!phone && (

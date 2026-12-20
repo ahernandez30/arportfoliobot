@@ -7,9 +7,9 @@ import LegPicker, { type PickedLeg } from './LegPicker'
 import { LEG_COLORS, legLabel, maxBuy } from './logic'
 import type { LegKey, Listing } from './types'
 
-const KEYS: LegKey[] = ['a', 'b', 'c', 'd', 'e']
+const KEYS = 'abcdefghijkl'.split('') as LegKey[]
 
-/** A new swap group: two to five contracts, which one is the Real Position (held now) and which is home. */
+/** A new swap group: two to twelve contracts, which one is the Real Position (held now) and which is home. */
 export default function NewPairForm({ onSaved, onCancel, defaultSymbol, maxLegs = 5 }: {
   onSaved: (l: Listing) => void
   onCancel: () => void
