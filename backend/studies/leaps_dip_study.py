@@ -119,6 +119,19 @@ def summarize(rows: list[dict]) -> dict:
     return s
 
 
+async def _call(fn, *args, tries: int = 8):
+    """Paces requests and waits out the request limit instead of failing."""
+    from app.marketdata.base import MarketDataError
+    for n in range(tries):
+        await asyncio.sleep(0.7)
+        try:
+            return await fn(*args)
+        except MarketDataError as exc:
+            if getattr(exc, "status", None) != 429 or n == tries - 1:
+                raise
+            await asyncio.sleep(20 * (n + 1))
+
+
 async def fetch(email: str) -> tuple:
     from sqlalchemy import select
     from sqlalchemy.orm import Session
@@ -133,21 +146,21 @@ async def fetch(email: str) -> tuple:
         raise SystemExit("No Tradier key for that user.")
     end = datetime.now(NY).date()
     start = date(2023, 1, 1)
-    spot = {c.day: c.close for c in await md.daily_closes("TSLA", start, end)}
-    exps = [e for e in await md.option_expirations("TSLA") if (e - end).days > 0]
+    spot = {c.day: c.close for c in await _call(md.daily_closes, "TSLA", start, end)}
+    exps = [e for e in await _call(md.option_expirations, "TSLA") if 200 < (e - end).days < 1100]
     strikes = {}
     for e in exps:
-        strikes[e] = sorted({o.strike for o in await md.option_chain("TSLA", e) if o.option_type == "call"})
+        strikes[e] = sorted({o.strike for o in await _call(md.option_chain, "TSLA", e) if o.option_type == "call"})
     wanted = set()
     for d, s in spot.items():
         c = choose(d, s, exps, strikes)
         if c:
             wanted.add(c)
-            # neighbours too, in case the nearest strike was not listed yet on that day
     closes = {}
     for e, k in sorted(wanted):
         sym = swaps.occ_symbol("TSLA", e, "call", k)
-        rows = await md.daily_closes(sym, start, end)
+        rows = await _call(md.daily_closes, sym, start, end)
+        print(f"fetched {sym}: {len(rows)} days", file=sys.stderr, flush=True)
         if rows:
             closes[(e, k)] = {r.day: r.close for r in rows if r.close}
     return spot, exps, strikes, closes, len(wanted)
