@@ -1,0 +1,31 @@
+.leaps-page .gain { color: var(--gain); }
+.leaps-page .loss { color: var(--loss); }
+.leaps-page .warn { color: var(--paper); }
+.leaps-page section.panel { margin-bottom: 16px; display: grid; gap: 10px; }
+.leaps-page h2 { margin: 0; }
+.leaps-intro { margin: 0 0 12px; max-width: 900px; }
+.leaps-settings { display: grid; gap: 10px; }
+.leaps-switch { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.leaps-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.leaps-fields .field { width: 170px; }
+.leaps-totals { margin-bottom: 16px; }
+.leaps-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.leaps-head .btn { margin-left: auto; }
+.leaps-row { cursor: pointer; }
+.leaps-dots { display: inline-flex; gap: 3px; vertical-align: middle; }
+.leaps-dots i { width: 10px; height: 10px; border-radius: 50%; }
+.leaps-dots i.p, .leaps-checks .p .mark { background: var(--gain); color: var(--panel); }
+.leaps-dots i.f, .leaps-checks .f .mark { background: var(--loss); color: var(--panel); }
+.leaps-dots i.u, .leaps-checks .u .mark { background: var(--text-2); color: var(--panel); }
+.leaps-word { margin-left: 6px; font-size: 0.8rem; color: var(--text-2); }
+.leaps-word.ready { color: var(--gain); }
+.leaps-word.held { color: var(--accent); }
+.leaps-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.85rem; }
+.leaps-checks .mark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 0.68rem; font-weight: 800; margin-right: 6px; }
+.leaps-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.leaps-log li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 0.9rem; }
+.leaps-log .why { flex-basis: 100%; }
+.leaps-log .why summary { cursor: pointer; color: var(--accent); font-size: 0.8rem; }
+.kind-buy { color: var(--gain); }
+.kind-sell { color: var(--loss); }
+.kind-roll, .kind-wait { color: var(--paper); }

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    Integer,
     ForeignKey,
     Index,
     LargeBinary,
@@ -1057,3 +1058,63 @@ class DecisionNote(Base):
     key: Mapped[str] = mapped_column(String(200))
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- LEAPS engine: long-dated calls from the cash pile, on pullbacks (Rafa, 2026-12-20) ----------
+
+
+class LeapsConfig(Base):
+    """A user's LEAPS engine: on or off, the paper cash pile and how big each trade is."""
+
+    __tablename__ = "leaps_config"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    pile_cash: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=Decimal("0"))  # paper cash not in a trade
+    base_pct: Mapped[float] = mapped_column(Float, default=10.0)
+    max_pct: Mapped[float] = mapped_column(Float, default=25.0)
+    max_open: Mapped[int] = mapped_column(Integer, default=5)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_result: Mapped[dict] = mapped_column(JSONB, default=dict)  # per symbol: checks, contract, size
+
+
+class LeapsPosition(Base):
+    """One paper LEAPS: bought on a pullback, closed on a top, high IV or a confirmed breakdown."""
+
+    __tablename__ = "leaps_positions"
+    __table_args__ = (CheckConstraint("status IN ('open', 'closed')", name="leaps_positions_status_check"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    symbol: Mapped[str] = mapped_column(String(16))
+    contract: Mapped[str] = mapped_column(String(32))
+    strike: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    expiration: Mapped[date] = mapped_column(Date)
+    qty: Mapped[int] = mapped_column(Integer)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    entry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opened_dte: Mapped[int] = mapped_column(Integer)
+    opened_otm_pct: Mapped[float] = mapped_column(Float)
+    support: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))  # the support level watched for a breakdown
+    status: Mapped[str] = mapped_column(String(8), default="open")
+    exit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    exit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_reason: Mapped[str] = mapped_column(String(300), default="")
+    invested: Mapped[Decimal] = mapped_column(Numeric(16, 2))  # everything paid in, rolls included
+    returned: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=Decimal("0"))  # everything taken out
+    rolls: Mapped[int] = mapped_column(Integer, default=0)
+    state: Mapped[dict] = mapped_column(JSONB, default=dict)  # e.g. roll waiting since
+
+
+class LeapsEvent(Base):
+    """The LEAPS log: every buy, sell and roll, with why."""
+
+    __tablename__ = "leaps_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    position_id: Mapped[int | None] = mapped_column(ForeignKey("leaps_positions.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(String(12))  # buy, sell, roll, wait
+    text: Mapped[str] = mapped_column(String(500))
+    detail: Mapped[dict] = mapped_column(JSONB, default=dict)
