@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api'
-import type { Action, DecisionData, GroupRow, StockRow, Verdict } from './types'
+import type { Action, Check, Checklist, DecisionData, GroupRow, StockRow, Verdict } from './types'
 import './decision.css'
 
 const REFRESH_MS = 5 * 60 * 1000
@@ -181,13 +181,60 @@ function GroupCard({ g, note, writing }: { g: GroupRow; note?: string; writing: 
         <div className="dec-gfacts muted dec-small">
           {g.dte != null && <span>{g.dte} days left</span>}
           {g.iv_rank != null && <span>IV rank {Math.round(g.iv_rank)}</span>}
-          {g.edge != null && <span>Best swap edge ${Math.round(g.edge).toLocaleString()}</span>}
+          {g.edge != null && <span>Best swap edge {g.edge < 0 ? '-' : ''}${Math.abs(Math.round(g.edge)).toLocaleString()}</span>}
         </div>
       )}
       <ul className="dec-reasons">
         {g.reasons.map((r, i) => <li key={i} className={`tone-${r.tone}`}>{r.text}</li>)}
       </ul>
+      {g.checklists.length > 0 && (
+        <div className="dec-checklists">
+          <div className="dec-small muted">Possible switches from {g.held}</div>
+          {g.checklists.map((c) => <SwitchRow key={c.leg} c={c} />)}
+        </div>
+      )}
+      {g.home_checks.length > 0 && (
+        <div className={`dec-home ${g.home_ok ? 'ok' : 'bad'}`}>
+          <div className="dec-switch-head">
+            <span>Home contract {g.home_label}</span>
+            <span className={`dec-ready ${g.home_ok ? 'yes' : 'no'}`}>{g.home_ok ? 'Qualifies' : "Doesn't qualify"}</span>
+          </div>
+          <Checks checks={g.home_checks} />
+        </div>
+      )}
       <Note text={note} writing={writing} />
     </article>
+  )
+}
+
+const DIR_WORD = { away: 'Swap to', home: 'Return home to', across: 'Swap across to' } as const
+
+function SwitchRow({ c }: { c: Checklist }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={`dec-switch ${c.all_pass ? 'ready' : ''}`}>
+      <button className="dec-switch-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span>{c.direction ? DIR_WORD[c.direction] : 'Switch to'} <strong>{c.label}</strong></span>
+        {c.edge != null && <span className="num muted">{c.edge < 0 ? '-' : ''}${Math.abs(Math.round(c.edge)).toLocaleString()}</span>}
+        <span className="dec-pills" aria-hidden="true">
+          {c.checks.map((k) => <i key={k.key} title={`${k.name}: ${k.pass ? 'pass' : 'fail'}`} className={k.pass ? 'p' : k.unknown ? 'u' : 'f'} />)}
+        </span>
+        <span className={`dec-ready ${c.all_pass ? 'yes' : 'no'}`}>{c.all_pass ? 'Ready' : `Blocked: ${c.blocked_by.join(', ')}`}</span>
+      </button>
+      {open && <Checks checks={c.checks} />}
+    </div>
+  )
+}
+
+function Checks({ checks }: { checks: Check[] }) {
+  return (
+    <ul className="dec-checks">
+      {checks.map((k) => (
+        <li key={k.key} className={k.pass ? 'p' : k.unknown ? 'u' : 'f'}>
+          <span className="dec-mark">{k.pass ? '✓' : k.unknown ? '?' : '✗'}</span>
+          <strong>{k.name}</strong> <span className="muted">{k.text}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

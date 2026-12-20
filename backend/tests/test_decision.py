@@ -56,31 +56,62 @@ def test_stock_verdicts():
         "strong_buy", "buy", "buy", "wait", "wait", "avoid", "avoid", "strong_avoid"]
 
 
-def group(dte=300, sug="hold", option_type="call"):
+def group(dte=300, sug="hold", option_type="call", direction="away", home_dte=300):
     held = {"found": True, "label": "TSLA $500C Jan 28", "underlying": "TSLA", "option_type": option_type, "dte": dte,
             "iv_stats": {"rank": 22.0}}
-    return {"id": 1, "name": "G", "held": "a",
-            "view": {"legs": {"a": held, "b": {"label": "TSLA $600C Jul 28"}}, "best": "b",
-                     "targets": [{"leg": "b", "ticket": {"edge": 1500.0},
+    legs = {"a": held, "b": {"found": True, "label": "NVDA $180C Jan 28", "underlying": "NVDA", "option_type": option_type, "dte": 400}}
+    home = "b" if direction == "home" else "a"
+    legs[home] = {**legs[home], "dte": home_dte} if home == "b" else legs[home]
+    return {"id": 1, "name": "G", "held": "a", "home": home,
+            "view": {"legs": legs, "best": "b",
+                     "targets": [{"leg": "b", "ticket": {"edge": 1500.0, "direction": direction},
                                   "suggestion": {"verdict": sug, "title": "Swap now", "reasons": [{"tone": "good", "text": "Edge $1,500"}]}}]}}
+
+
+GOOD_TA = {"enough": True, "score": 72, "label": "good"}
+LOW_IV = {"pctile": 20.0, "days": 60, "current": 0.40}
+HIGH_IV = {"pctile": 85.0, "days": 60, "current": 0.70}
+
+
+def all_good(iv=LOW_IV):
+    f = {"iv": iv, "option_ta": GOOD_TA, "stock_ta": GOOD_TA, "news": 62}
+    return {"a": f, "b": f}
 
 
 def test_group_verdicts():
     buy = {"TSLA": {"verdict": "buy", "word": "Buy", "score": 66, "days_to_earnings": None}}
     avoid = {"TSLA": {"verdict": "avoid", "word": "Avoid", "score": 35, "days_to_earnings": 3}}
-    assert decision.group_verdict(group(dte=80, sug="swap"), buy)["action"] == "roll"  # the roll rule comes first
-    s = decision.group_verdict(group(sug="swap"), buy)
-    assert s["action"] == "swap" and s["title"] == "Swap now: TSLA $500C Jan 28 → TSLA $600C Jul 28" and s["edge"] == 1500
-    h = decision.group_verdict(group(sug="close"), buy)
-    assert h["action"] == "hold" and "getting close" in h["title"]
-    r = decision.group_verdict(group(), avoid)
+    assert decision.group_verdict(group(dte=80, sug="swap"), buy, all_good())["action"] == "roll"  # the roll rule comes first
+    s = decision.group_verdict(group(sug="swap"), buy, all_good())
+    assert s["action"] == "swap" and s["title"] == "Swap now: TSLA $500C Jan 28 → NVDA $180C Jan 28" and s["edge"] == 1500
+    assert s["checklists"][0]["all_pass"] and [c["key"] for c in s["checklists"][0]["checks"]] == ["edge", "iv", "option", "stock", "news"]
+    # High IV blocks the swap however big the edge.
+    blocked = decision.group_verdict(group(sug="swap"), buy, all_good(HIGH_IV))
+    assert blocked["action"] == "hold" and "has the money edge but is blocked" in blocked["title"]
+    assert blocked["checklists"][0]["blocked_by"] == ["IV"] and any("blocked by: IV" in r["text"] for r in blocked["reasons"])
+    # Missing facts never count as a pass.
+    assert decision.group_verdict(group(sug="swap"), buy, {})["action"] == "hold"
+    h = decision.group_verdict(group(sug="close"), buy, all_good())
+    assert h["action"] == "hold" and h["checklists"][0]["blocked_by"] == ["Money edge"]
+    r = decision.group_verdict(group(), avoid, all_good())
     assert r["action"] == "reduce" and any("runs against a call" in x["text"] for x in r["reasons"])
     assert any("earnings in 3 days" in x["text"] for x in r["reasons"])
-    assert decision.group_verdict(group(option_type="put"), buy)["action"] == "reduce"
-    assert decision.group_verdict(group(), {})["action"] == "hold"
+    assert decision.group_verdict(group(option_type="put"), buy, all_good())["action"] == "reduce"
     missing = group()
     missing["view"]["legs"]["a"]["found"] = False
     assert decision.group_verdict(missing, buy)["action"] is None
+
+
+def test_returning_home_needs_only_the_edge_and_home_is_watched():
+    buy = {"TSLA": {"verdict": "buy", "word": "Buy", "score": 66, "days_to_earnings": None}}
+    facts = {"a": all_good()["a"], "b": {"iv": HIGH_IV, "option_ta": {"enough": True, "score": 30, "label": "bad"}, "stock_ta": GOOD_TA, "news": 62}}
+    g = decision.group_verdict(group(sug="swap", direction="home"), buy, facts)
+    assert g["action"] == "swap" and g["title"].startswith("Return home:")
+    assert [c["key"] for c in g["checklists"][0]["checks"]] == ["edge"]
+    assert g["home_ok"] is False and [c["key"] for c in g["home_checks"]] == ["iv", "option", "stock", "news"]
+    assert any("doesn't qualify right now (IV, Option chart)" in r["text"] for r in g["reasons"])
+    old = decision.group_verdict(group(sug="hold", direction="home", home_dte=60), buy, all_good())
+    assert any("roll the home contract" in r["text"] for r in old["reasons"])
 
 
 def claude(calls):

@@ -54,3 +54,22 @@
 .dec-reasons .tone-bad::marker { color: var(--loss); }
 .dec-reasons .tone-warn::marker { color: var(--paper); }
 .dec-reasons .tone-info::marker { color: var(--text-2); }
+
+.dec-checklists, .dec-home { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.dec-switch { border: 1px solid var(--border); border-radius: var(--radius-control); }
+.dec-switch.ready { border-color: color-mix(in srgb, var(--gain) 60%, var(--border)); }
+.dec-switch-head { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px;
+  background: none; border: 0; color: inherit; font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer; }
+.dec-home .dec-switch-head { padding: 0; cursor: default; font-weight: 600; }
+.dec-pills { display: inline-flex; gap: 3px; margin-left: auto; }
+.dec-pills i { width: 10px; height: 10px; border-radius: 50%; }
+.dec-pills i.p, .dec-checks .p .dec-mark { background: var(--gain); color: var(--panel); }
+.dec-pills i.f, .dec-checks .f .dec-mark { background: var(--loss); color: var(--panel); }
+.dec-pills i.u, .dec-checks .u .dec-mark { background: var(--text-2); color: var(--panel); }
+.dec-ready { font-size: 0.78rem; font-weight: 700; }
+.dec-ready.yes { color: var(--gain); }
+.dec-ready.no { color: var(--text-2); }
+.dec-home.bad .dec-ready.no { color: var(--paper); }
+.dec-checks { list-style: none; margin: 0; padding: 4px 10px 8px; display: grid; gap: 5px; font-size: 0.84rem; }
+.dec-home .dec-checks { padding: 0; }
+.dec-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 0.7rem; font-weight: 800; margin-right: 6px; }

@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import keys, user_settings
+from app import keys
 from app.auth import current_user
 from app.db import get_db
 from app.fundamentals import collect
@@ -46,7 +46,7 @@ def get_fundamentals(symbol: str | None = Query(None, max_length=12), kind: Kind
                      sentiment: Literal["bullish", "bearish", "neutral"] | None = None,
                      limit: int = Query(150, ge=1, le=500), user: User = Depends(current_user),
                      db: Session = Depends(get_db)) -> dict:
-    watch = user_settings.load(db, user.id).watchlist.symbols
+    watch = collect.tracked_symbols(db, user.id)
     q = select(FundamentalItem).where(FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(watch))
     if symbol:
         q = q.where(FundamentalItem.symbol == symbol.strip().upper())

@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import decision, keys, ta, user_settings
+from app import decision, gates, keys, swaps_service, ta, user_settings
 from app.auth import current_user
 from app.db import get_db
 from app.decision_explain import explain
@@ -32,29 +32,33 @@ async def build(db: Session, user: User) -> dict:
     watch = user_settings.load(db, user.id).watchlist.symbols
     listing = await _listing(db, user)
     groups = [g for g in listing["pairs"] if g["status"] == "active"]
-    group_unders = [lg["underlying"] for g in groups for lg in g["legs"] if lg["key"] == g["held"]]
-    symbols = list(dict.fromkeys(watch + group_unders))
+    held_unders = [lg["underlying"] for g in groups for lg in g["legs"] if lg["key"] == g["held"]]
+    leg_unders = [lg["underlying"] for g in groups for lg in g["legs"]]
+    symbols = list(dict.fromkeys(watch + held_unders))          # get a stock verdict
+    chart_symbols = list(dict.fromkeys(symbols + leg_unders))   # charts needed for the checks
     md = _provider(db, user)
+    stock_bars: dict[str, list] = {}
 
     async def analyze(s: str) -> tuple[str, dict | None, str | None]:
         if md is None:
             return s, None, service.NO_KEY
         try:
-            return s, ta.analyze(await service.candles(cache, user.id, md, s, "1D")), None
+            stock_bars[s] = await service.candles(cache, user.id, md, s, "1D")
+            return s, ta.analyze(stock_bars[s]), None
         except MarketDataError as exc:
             return s, None, str(exc)
 
-    tas = {s: (a, e) for s, a, e in await asyncio.gather(*(analyze(s) for s in symbols))}
+    tas = {s: (a, e) for s, a, e in await asyncio.gather(*(analyze(s) for s in chart_symbols))}
     snaps = {r.symbol: r.data for r in db.scalars(select(FundamentalSnapshot).where(
-        FundamentalSnapshot.user_id == user.id, FundamentalSnapshot.symbol.in_(symbols)))}
+        FundamentalSnapshot.user_id == user.id, FundamentalSnapshot.symbol.in_(chart_symbols)))}
     tone: dict[str, dict] = {}
     for sym, sent, n in db.execute(select(FundamentalItem.symbol, FundamentalItem.sentiment, func.count()).where(
-            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(symbols), FundamentalItem.sentiment.is_not(None),
+            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(chart_symbols), FundamentalItem.sentiment.is_not(None),
             FundamentalItem.published_at >= now - timedelta(days=7)).group_by(FundamentalItem.symbol, FundamentalItem.sentiment)):
         tone.setdefault(sym, {"bullish": 0, "bearish": 0, "neutral": 0})[sent] = n
     insiders: dict[str, list] = {}
     for it in db.scalars(select(FundamentalItem).where(
-            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(symbols), FundamentalItem.kind == "insider",
+            FundamentalItem.user_id == user.id, FundamentalItem.symbol.in_(chart_symbols), FundamentalItem.kind == "insider",
             FundamentalItem.published_at >= now - timedelta(days=90))):
         insiders.setdefault(it.symbol, []).append(it.data or {})
 
@@ -63,7 +67,9 @@ async def build(db: Session, user: User) -> dict:
         a, err = tas[s]
         fund = decision.fundamentals_score(snaps.get(s), tone.get(s), insiders.get(s, []))
         stocks[s] = {**decision.stock_verdict(s, a, fund, snaps.get(s), today, err), "in_watchlist": s in watch}
-    group_rows = [decision.group_verdict(g, stocks) for g in groups]
+    funds = {s: decision.fundamentals_score(snaps.get(s), tone.get(s), insiders.get(s, [])) for s in chart_symbols}
+    facts = await _leg_facts(db, user, md, groups, stock_bars, funds, today)
+    group_rows = [decision.group_verdict(g, stocks, facts.get(g["id"], {})) for g in groups]
 
     order = [s for s in symbols]
     stock_rows = sorted((stocks[s] for s in order), key=lambda r: (not r["in_watchlist"], -(r["score"] if r["score"] is not None else -1)))
@@ -83,6 +89,44 @@ async def build(db: Session, user: User) -> dict:
     }
 
 
+async def _leg_facts(db: Session, user: User, md, groups: list[dict], stock_bars: dict, funds: dict, today) -> dict:
+    """Per group, per contract: 3-month IV standing, the contract's own chart, the stock's chart in the
+    trade's direction, and the news score in the trade's direction (see app.gates)."""
+    contracts = list(dict.fromkeys(lg["contract"] for g in groups for lg in g["legs"]))
+    marks = swaps_service.iv_history(db, user.id, contracts) if contracts else {}
+
+    async def option_chart(c: str) -> tuple[str, dict]:
+        bars = []
+        if md is not None:
+            try:
+                bars = await service.candles(cache, user.id, md, c, "1D")
+            except MarketDataError:
+                bars = []
+        if len(bars) < 60:  # fall back on stored daily closes
+            stored = gates.option_bars_from_marks([(m.day, float(m.price)) for m in marks.get(c, []) if m.price])
+            bars = stored if len(stored) > len(bars) else bars
+        return c, ta.analyze(bars, with_prev=False)
+
+    charts = dict(await asyncio.gather(*(option_chart(c) for c in contracts)))
+    out: dict[int, dict] = {}
+    for g in groups:
+        legs_view = (g.get("view") or {}).get("legs") or {}
+        per = {}
+        for lg in g["legs"]:
+            live = legs_view.get(lg["key"]) or {}
+            hist = [(m.day, float(m.iv)) for m in marks.get(lg["contract"], []) if m.iv]
+            f = funds.get(lg["underlying"])
+            sb = stock_bars.get(lg["underlying"])
+            per[lg["key"]] = {
+                "iv": gates.iv_window_stats(hist, live.get("iv"), today),
+                "option_ta": charts.get(lg["contract"]),
+                "stock_ta": gates.stock_for(lg["option_type"], sb) if sb else None,
+                "news": gates.news_for(lg["option_type"], f["score"] if f else None),
+            }
+        out[g["id"]] = per
+    return out
+
+
 def _facts(row: dict, kind: str) -> dict:
     """What Claude sees for one verdict: the facts behind it, nothing else."""
     if kind == "stock":
@@ -94,7 +138,9 @@ def _facts(row: dict, kind: str) -> dict:
                                       for p in f.get("parts", []) if not p["missing"]]}
     return {"type": "option group", "name": row["name"], "verdict": row["action"], "title": row["title"],
             "real_position": row.get("held"), "days_left": row.get("dte"), "iv_rank": row.get("iv_rank"),
-            "swap_edge_usd": row.get("edge"), "reasons": [r["text"] for r in row.get("reasons", [])]}
+            "swap_edge_usd": row.get("edge"), "reasons": [r["text"] for r in row.get("reasons", [])],
+            "checks_for_best_switch": [f"{c['name']}: {'pass' if c['pass'] else 'fail'} ({c['text']})" for c in (row.get("checklists") or [{}])[0].get("checks", [])],
+            "home_contract_qualifies": row.get("home_ok")}
 
 
 @router.get("/api/decision")

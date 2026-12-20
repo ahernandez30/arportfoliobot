@@ -18,6 +18,9 @@ export type StockRow = {
   note_key: string | null
 }
 
+export type Check = { key: string; name: string; pass: boolean; unknown: boolean; text: string }
+export type Checklist = { leg: string; label: string; direction: 'away' | 'home' | 'across' | null; edge: number | null; checks: Check[]; all_pass: boolean; blocked_by: string[] }
+
 export type GroupRow = {
   id: number
   name: string
@@ -30,6 +33,10 @@ export type GroupRow = {
   iv_rank?: number | null
   edge?: number | null
   stock_verdict?: Verdict | null
+  checklists: Checklist[]
+  home_checks: Check[]
+  home_ok: boolean | null
+  home_label?: string | null
   note_key: string | null
 }
 

@@ -11,7 +11,7 @@ from app import keys, user_settings
 from app.fundamentals import summarize as claude
 from app.fundamentals.finnhub import Finnhub, FinnhubError, NotOnPlan
 from app.marketdata.bars import NY
-from app.models import FundamentalItem, FundamentalSnapshot, FundamentalsConfig
+from app.models import FundamentalItem, FundamentalSnapshot, FundamentalsConfig, SwapLeg, SwapPair
 
 log = logging.getLogger("arpb.fundamentals")
 
@@ -226,6 +226,15 @@ async def summarize_new(db: Session, user_id: int, api_key: str, today: date, tr
     return done
 
 
+def tracked_symbols(db: Session, user_id: int) -> list[str]:
+    """The watchlist, then every stock in an active Option Charts group, since the switch checks read
+    the news on each of them."""
+    watch = user_settings.load(db, user_id).watchlist.symbols
+    groups = db.scalars(select(SwapLeg.underlying).join(SwapPair, SwapPair.id == SwapLeg.pair_id).where(
+        SwapLeg.user_id == user_id, SwapPair.status == "active"))
+    return list(dict.fromkeys([*watch, *groups]))
+
+
 async def run(db: Session, user_id: int, now: datetime | None = None, finnhub_transport=None, claude_transport=None,
               min_gap: float | None = None) -> dict:
     """A full run for one user. Records how it went on the user's config and returns it."""
@@ -237,7 +246,7 @@ async def run(db: Session, user_id: int, now: datetime | None = None, finnhub_tr
         cfg.last_result = {"at": now.isoformat(), "ok": False, "error": "Add a Finnhub key in Config → Keys."}
         cfg.last_run_at = now
         return cfg.last_result
-    symbols = user_settings.load(db, user_id).watchlist.symbols
+    symbols = tracked_symbols(db, user_id)
     first = cfg.last_run_at is None
     fh = Finnhub(token, transport=finnhub_transport, **({"min_gap": min_gap} if min_gap is not None else {}))
     result = {"at": now.isoformat(), "ok": True, "tickers": len(symbols), "new": 0, "summarized": 0, "errors": []}

@@ -15,16 +15,19 @@ Fundamentals score (0–100):
   Business      10  revenue growth and profit margin
 A part with no data counts as half its points (neutral).
 
-Groups: Roll when the real position has 90 days or less left (the roll rule); Swap when Option Charts
-says a swap pays now; Reduce when the stock's verdict runs against the position (a call on an Avoid
-stock, a put on a Buy stock); otherwise Hold (noting when a swap is getting close).
+Groups: Roll when the real position has 90 days or less left (the roll rule); Swap when every check
+in app.gates passes for a switch (going home needs only the money edge); Reduce when the stock's
+verdict runs against the position (a call on an Avoid stock, a put on a Buy stock); otherwise Hold,
+naming what blocks the best switch. The home contract is checked too, with an alert when it no longer
+qualifies.
 """
 from datetime import date
+
+from app import gates
 
 TA_WEIGHT, FUND_WEIGHT = 0.6, 0.4
 SCALE = [(75, "strong_buy"), (60, "buy"), (45, "wait"), (30, "avoid"), (0, "strong_avoid")]
 WORD = {"strong_buy": "Strong buy", "buy": "Buy", "wait": "Wait", "avoid": "Avoid", "strong_avoid": "Strong avoid"}
-ROLL_DTE = 90
 EARNINGS_CAP_DAYS = 7
 
 
@@ -164,50 +167,96 @@ def stock_verdict(symbol: str, ta: dict | None, fund: dict | None, snap: dict | 
     }
 
 
-def group_verdict(group: dict, stocks: dict[str, dict]) -> dict:
-    """`group` is one row of the Option Charts listing (with its live `view`)."""
+def group_verdict(group: dict, stocks: dict[str, dict], facts: dict[str, dict] | None = None) -> dict:
+    """`group` is one row of the Option Charts listing (with its live `view`); `facts` per leg key holds
+    what the checks need: {"iv": 3-month IV stats, "option_ta": ..., "stock_ta": ..., "news": score}.
+
+    Every possible switch from the real position gets its checklist (see app.gates). Swap is called only
+    when every check passes; going home needs only the money edge. Roll at 90 days left comes first."""
+    facts = facts or {}
     view = group.get("view") or {}
     legs = view.get("legs") or {}
     held = legs.get(group["held"])
-    base = {"id": group["id"], "name": group["name"]}
+    base = {"id": group["id"], "name": group["name"], "checklists": [], "home_checks": [], "home_ok": None}
     if not held or not held.get("found"):
         return {**base, "action": None, "title": "No live quotes for the real position right now.", "reasons": []}
     reasons: list[dict] = []
     under = held["underlying"]
     sv = stocks.get(under)
-    target = next((t for t in view.get("targets") or [] if t["leg"] == view.get("best")), None)
-    sug = (target or {}).get("suggestion") or {}
     dte = held.get("dte")
     is_call = held["option_type"] == "call"
     against = bool(sv and sv.get("verdict") and (
         (is_call and sv["verdict"] in ("avoid", "strong_avoid")) or (not is_call and sv["verdict"] in ("buy", "strong_buy"))))
 
-    if dte is not None and dte <= ROLL_DTE:
+    checklists = []
+    for t in view.get("targets") or []:
+        leg = legs.get(t["leg"]) or {}
+        direction = (t.get("ticket") or {}).get("direction")
+        f = facts.get(t["leg"], {})
+        if direction == "home":
+            checks = [gates.check_edge(t.get("suggestion"), t.get("ticket"))]
+        else:
+            checks = gates.entry_checks(suggestion=t.get("suggestion"), ticket=t.get("ticket"), iv=f.get("iv") or {},
+                                        option_ta=f.get("option_ta"), stock_ta=f.get("stock_ta"), news=f.get("news"),
+                                        option_type=leg.get("option_type", "call"))
+        checklists.append({"leg": t["leg"], "label": leg.get("label", t["leg"]), "direction": direction,
+                           "edge": (t.get("ticket") or {}).get("edge"), "checks": checks,
+                           "all_pass": all(c["pass"] for c in checks),
+                           "blocked_by": [c["name"] for c in checks if not c["pass"]]})
+    checklists.sort(key=lambda c: (not c["all_pass"], -(c["edge"] or -1e18)))
+    ready = [c for c in checklists if c["all_pass"]]
+    edge_only = [c for c in checklists if not c["all_pass"] and c["checks"][0]["key"] == "edge" and c["checks"][0]["pass"]]
+
+    if dte is not None and dte <= gates.ROLL_DTE:
         action = "roll"
         title = f"Roll {held['label']}: {dte} days left"
-        reasons.append({"tone": "warn", "text": f"At {ROLL_DTE} days or less, roll into the expiration closest to the "
+        reasons.append({"tone": "warn", "text": f"At {gates.ROLL_DTE} days or less, roll into the expiration closest to the "
                                                 "days it had when first opened, at the same % out of the money."})
-    elif sug.get("verdict") == "swap":
+    elif ready:
+        c = ready[0]
         action = "swap"
-        to = legs.get(target["leg"], {}).get("label", "")
-        title = f"{sug.get('title') or 'Swap now'}: {held['label']} → {to}"
+        title = f"{'Return home' if c['direction'] == 'home' else 'Swap now'}: {held['label']} → {c['label']}"
+        reasons.append({"tone": "good", "text": "Every check passes." if c["direction"] != "home"
+                        else "Going home only needs the money edge, and it's there."})
     elif against:
         action = "reduce"
         title = f"Reduce {held['label']}"
     else:
         action = "hold"
-        # Option Charts' "close" means the swap edge is getting close to the alert.
-        title = f"Hold {held['label']}" + (" (a swap is getting close)" if sug.get("verdict") == "close" else "")
-    reasons += [r for r in sug.get("reasons") or []][:4]
+        title = f"Hold {held['label']}"
+        if edge_only:
+            c = edge_only[0]
+            title += f" (swap to {c['label']} has the money edge but is blocked)"
+            reasons.append({"tone": "warn", "text": f"Swap to {c['label']} blocked by: {', '.join(c['blocked_by'])}."})
+
     if sv and sv.get("verdict"):
         tone = "bad" if against else "good" if (sv["verdict"] in ("buy", "strong_buy")) == is_call and sv["verdict"] != "wait" else "info"
         reasons.append({"tone": tone, "text": f"{under} reads {sv['word']} ({sv['score']}/100)"
                                               + (f", which runs against a {held['option_type']}." if against else ".")})
-    elif under not in stocks:
-        reasons.append({"tone": "info", "text": f"{under} has no stock verdict yet."})
     if sv and sv.get("days_to_earnings") is not None and 0 <= sv["days_to_earnings"] <= EARNINGS_CAP_DAYS:
         reasons.append({"tone": "warn", "text": f"{under} reports earnings in {sv['days_to_earnings']} days: implied volatility usually falls after."})
+
+    # The home contract: still worth coming back to?
+    home_key = group.get("home")
+    home = legs.get(home_key) if home_key else None
+    home_checks, home_ok = [], None
+    if home and home.get("found"):
+        f = facts.get(home_key, {})
+        home_checks = gates.entry_checks(suggestion=None, ticket=None, iv=f.get("iv") or {}, option_ta=f.get("option_ta"),
+                                         stock_ta=f.get("stock_ta"), news=f.get("news"), option_type=home.get("option_type", "call"),
+                                         with_edge=False)
+        home_ok = all(c["pass"] for c in home_checks)
+        if not home_ok:
+            failed = ", ".join(c["name"] for c in home_checks if not c["pass"])
+            reasons.append({"tone": "warn", "text": f"Home contract {home['label']} doesn't qualify right now ({failed}). "
+                                                    "Consider a different home contract."})
+        if home_key != group["held"] and home.get("dte") is not None and home["dte"] <= gates.ROLL_DTE:
+            reasons.append({"tone": "warn", "text": f"Home contract {home['label']} has {home['dte']} days left: roll the home "
+                                                    "contract before returning to it."})
     ivs = held.get("iv_stats") or {}
+    best = checklists[0] if checklists else None
     return {**base, "action": action, "title": title, "reasons": reasons, "held": held["label"], "underlying": under,
-            "dte": dte, "iv_rank": ivs.get("rank"), "target": target["leg"] if target else None,
-            "edge": (target or {}).get("ticket", {}).get("edge"), "stock_verdict": sv.get("verdict") if sv else None}
+            "dte": dte, "iv_rank": ivs.get("rank"), "target": (ready[0]["leg"] if ready else best["leg"] if best else None),
+            "edge": (ready[0] if ready else best or {}).get("edge") if checklists else None,
+            "stock_verdict": sv.get("verdict") if sv else None,
+            "checklists": checklists, "home_checks": home_checks, "home_ok": home_ok, "home_label": home.get("label") if home else None}
