@@ -319,7 +319,7 @@ def test_scanner_finds_cheap_liquid_tight_contracts(market, engine, outbox):
     x = cand[0]
     assert x["iv"] == pytest.approx(0.40, abs=0.01) and x["iv_median"] == pytest.approx(0.55, abs=0.01)
     assert x["iv_high"] == pytest.approx(0.60, abs=0.01) and x["score"] > 50
-    r = c.post(f"/api/swaps/{p["id"]}/candidates/{x["id"]}/add")
+    r = c.post(f"/api/swaps/{p['id']}/candidates/{x['id']}/add")
     assert r.status_code == 200, r.text
     p = r.json()["pairs"][0]
     assert [lg["strike"] for lg in p["legs"]] == [500, 170, 180] and p["candidates"] == []
