@@ -1,54 +1,77 @@
-"""Snapshots: freeze, at one moment, how many of a comparable contract on every watchlist stock the
-home position's money would buy. The comparable keeps the home contract's shape: the same type (call or
-put), the expiration closest to the home one, and the strike at the same % out of the money. The
-snapshot is saved as an Option Charts group, so the swap math, volatility tracking and Decision
-verdicts work on it unchanged; returning home always gets the home contracts back."""
-from datetime import date
+"""Worker job: after each market close, record every user's long-term capital for the
+capital-over-time chart. Each user's positions are priced with that user's own key."""
+import asyncio
+import logging
+from datetime import date, datetime, time
 
-from app import swaps
-from app.marketdata.base import OptionQuote
+from sqlalchemy import select, union
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
-FAR_EXPIRATION_DAYS = 45  # flag a comparable whose expiration is this far from the home one
+from app import capital
+from app.marketdata.bars import NY
+from app.marketdata.service import ProviderCache
+from app.models import CapitalFlow, CapitalSnapshot, LongTermPosition
 
+log = logging.getLogger("arpb.snapshots")
 
-def otm_pct(option_type: str, strike: float, spot: float) -> float:
-    """How far out of the money, in % of the stock price (negative when in the money)."""
-    return (strike / spot - 1) * 100 if option_type == "call" else (1 - strike / spot) * 100
-
-
-def target_strike(option_type: str, otm: float, spot: float) -> float:
-    return spot * (1 + otm / 100) if option_type == "call" else spot * (1 - otm / 100)
-
-
-def closest_expiration(expirations: list[date], target: date, today: date) -> date | None:
-    future = [d for d in expirations if d > today]
-    return min(future, key=lambda d: (abs((d - target).days), d)) if future else None
+# Closing prices settle a few minutes after 16:00 New York time.
+TAKE_AFTER = time(16, 20)
+CHECK_SECONDS = 300
 
 
-def pick_comparable(chain: list[OptionQuote], option_type: str, otm: float, spot: float) -> OptionQuote | None:
-    """The listed strike nearest the same % out of the money, among contracts with an ask to buy at."""
-    want = target_strike(option_type, otm, spot)
-    usable = [o for o in chain if o.option_type == option_type and o.ask and o.ask > 0]
-    return min(usable, key=lambda o: (abs(o.strike - want), o.strike)) if usable else None
+def due(now_ny: datetime) -> date | None:
+    """The market day to record now, or None (weekends, or before the close)."""
+    if now_ny.weekday() >= 5 or now_ny.time() < TAKE_AFTER:
+        return None
+    return now_ny.date()
 
 
-def comparable_row(symbol: str, o: OptionQuote, spot: float, home_value: float, home_exp: date, today: date) -> dict:
-    """One line of the snapshot: the contract and how many the home money buys at its ask."""
-    spread = (o.ask - o.bid) / ((o.ask + o.bid) / 2) * 100 if o.bid and o.ask and o.ask + o.bid > 0 else None
-    off = (o.expiration - home_exp).days
-    flags = []
-    if abs(off) > FAR_EXPIRATION_DAYS:
-        flags.append(f"Nearest expiration is {abs(off)} days {'later' if off > 0 else 'earlier'} than the home contract's.")
-    if spread is not None and spread > 15:
-        flags.append(f"Wide spread ({spread:.0f}%).")
-    if (o.open_interest or 0) < 100:
-        flags.append("Thin open interest.")
-    return {
-        "symbol": symbol, "underlying": o.underlying, "option_type": o.option_type, "strike": o.strike,
-        "expiration": o.expiration.isoformat(), "contract": o.symbol,
-        "label": swaps.contract_label(o.underlying, o.option_type, o.strike, o.expiration),
-        "spot": spot, "otm_pct": round(otm_pct(o.option_type, o.strike, spot), 1), "dte": (o.expiration - today).days,
-        "bid": o.bid, "ask": o.ask, "iv": o.iv, "open_interest": o.open_interest,
-        "spread_pct": round(spread, 1) if spread is not None else None,
-        "qty": swaps.floor_div(home_value, o.ask) if o.ask else 0, "flags": flags,
-    }
+def users_missing(db: Session, day: date) -> list[int]:
+    """Users with long-term records and no snapshot for `day` yet."""
+    with_records = union(
+        select(LongTermPosition.user_id),
+        select(CapitalFlow.user_id).where(CapitalFlow.account == "long_term"),
+    ).subquery()
+    done = select(CapitalSnapshot.user_id).where(CapitalSnapshot.day == day)
+    return list(db.scalars(select(with_records.c.user_id).where(with_records.c.user_id.not_in(done))))
+
+
+async def take_for(engine: Engine, providers: ProviderCache, user_id: int, day: date) -> None:
+    with Session(engine) as db:
+        md = providers.get(db, user_id)
+        summary, problem = await capital.build_summary(db, user_id, md)
+        totals = dict(summary["totals"])
+        if md is None or problem:
+            totals["estimated"] = True
+        capital.save_snapshot(db, user_id, day, totals)
+        db.commit()
+
+
+async def run_once(engine: Engine, providers: ProviderCache, now_ny: datetime | None = None) -> int:
+    day = due(now_ny or datetime.now(NY))
+    if day is None:
+        return 0
+    with Session(engine) as db:
+        users = users_missing(db, day)
+    for user_id in users:
+        try:
+            await take_for(engine, providers, user_id, day)
+        except Exception:
+            log.exception("capital snapshot failed for user %s", user_id)
+    return len(users)
+
+
+async def run(engine: Engine, stop: asyncio.Event) -> None:
+    providers = ProviderCache()
+    while not stop.is_set():
+        try:
+            n = await run_once(engine, providers)
+            if n:
+                log.info("recorded end-of-day capital for %d user(s)", n)
+        except Exception:
+            log.exception("capital snapshots failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=CHECK_SECONDS)
+        except asyncio.TimeoutError:
+            pass

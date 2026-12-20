@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy.orm import Session
 
-from app import snapshots, swaps, user_settings
+from app import contract_snapshots as snapshots, swaps, user_settings
 from app.auth import current_user
 from app.db import get_db
 from app.inputs import Strict

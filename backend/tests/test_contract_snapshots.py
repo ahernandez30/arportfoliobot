@@ -1,7 +1,7 @@
 """Add snapshot: comparable contracts across the watchlist, frozen as an Option Charts group."""
 from datetime import date, timedelta
 
-from app import snapshots, swaps
+from app import contract_snapshots as snapshots, swaps
 from tests.fakes import quote
 from tests.test_swaps import EXP_A, LEG_A, TODAY, _signed, fresh_caches, market, oq  # noqa: F401
 
