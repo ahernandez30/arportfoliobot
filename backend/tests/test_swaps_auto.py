@@ -354,3 +354,17 @@ def test_paper_groups_listed_with_their_flags(market, engine):
     with Session(engine) as db:
         books = sorted(x.book for x in db.scalars(select(SwapPair)))
     assert books == ["paper", "real"]
+
+
+def test_stop_all_trading_halts_paper_swaps_but_keeps_alerts(market, engine, outbox, checks):
+    c = _signed()
+    p = _new(c)
+    q = c.post(f"/api/swaps/{p['id']}/paper").json()["pairs"][1]
+    assert c.post("/api/trading/stop").json()["halted"] is True
+    market._option_quotes[A] = oq(A, "TSLA", 500, EXP_A, 46.0, 46.2)
+    _run(engine, noon())
+    assert next(x for x in c.get("/api/swaps").json()["pairs"] if x["id"] == q["id"])["swaps"] == 0
+    assert len(_notes(engine, "swap_suggested")) == 1  # the real group is still told
+    assert c.post("/api/trading/resume").json()["halted"] is False
+    _run(engine, noon() + timedelta(minutes=20))
+    assert next(x for x in c.get("/api/swaps").json()["pairs"] if x["id"] == q["id"])["swaps"] == 1

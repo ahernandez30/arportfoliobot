@@ -12,13 +12,16 @@ import logging
 import signal
 import threading
 
-from app import auto_trader, data_jobs, fundamentals_worker, leaps_worker, paper_worker, snapshots, swaps_worker
+from app import auto_trader, data_jobs, fundamentals_worker, leaps_worker, paper_worker, position_history, snapshots, swaps_worker
 from app.config import get_settings
 from app.db import get_engine, record_heartbeat
 from app.feed import FeedManager
 from app.health import WORKER_NAME
 
 log = logging.getLogger("arpb.worker")
+# Signal trading from Master Chart (auto_trader) is off since Rafa hid Master Chart and Backtest
+# (2026-12-20); set this back to True to bring it back. Its data and settings are kept.
+SIGNAL_AUTO_TRADING = False
 
 
 async def heartbeat(stop: asyncio.Event) -> None:
@@ -42,11 +45,13 @@ async def run_async(stop: asyncio.Event, *, feeds: bool = True) -> None:
         tasks.append(asyncio.create_task(FeedManager(get_engine()).run(stop)))
         tasks.append(asyncio.create_task(snapshots.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(paper_worker.run(get_engine(), stop)))
-        tasks.append(asyncio.create_task(auto_trader.run(get_engine(), stop)))
+        if SIGNAL_AUTO_TRADING:
+            tasks.append(asyncio.create_task(auto_trader.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(data_jobs.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(swaps_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(fundamentals_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(leaps_worker.run(get_engine(), stop)))
+        tasks.append(asyncio.create_task(position_history.run(get_engine(), stop)))
     await asyncio.gather(*tasks)
     log.info("worker stopped")
 

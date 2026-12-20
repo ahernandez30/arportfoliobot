@@ -1118,3 +1118,16 @@ class LeapsEvent(Base):
     kind: Mapped[str] = mapped_column(String(12))  # buy, sell, roll, wait
     text: Mapped[str] = mapped_column(String(500))
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class PositionSnapshot(Base):
+    """My Position's value after each market close, for the capital-over-time chart in Account Manager."""
+
+    __tablename__ = "position_snapshots"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    total: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    cash: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    invested: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    gain: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))

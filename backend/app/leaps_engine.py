@@ -8,7 +8,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import gates, leaps, notify, swaps, ta, user_settings
+from app import gates, leaps, notify, routes_trading, swaps, ta, user_settings
 from app.marketdata import service
 from app.marketdata.base import MarketData, MarketDataError
 from app.marketdata.service import TTLCache
@@ -208,6 +208,8 @@ async def run(db: Session, md: MarketData, cache: TTLCache, user_id: int, now: d
     """One pass: manage open LEAPS, then look at every watchlist stock and buy where every check passes.
     With trade False (outside the session, or engine off) it only looks."""
     cfg = config(db, user_id)
+    if routes_trading.halted(db, user_id):
+        trade = False  # Stop all trading: look, but don't trade
     sizing = leaps.Sizing(cfg.base_pct, cfg.max_pct)
     done: list[str] = []
     errors: list[str] = []

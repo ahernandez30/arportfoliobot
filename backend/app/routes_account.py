@@ -16,7 +16,7 @@ from app import paper_view, routes_market, trade_log
 from app.auth import current_user
 from app.db import get_db
 from app.marketdata.bars import NY
-from app.models import LeapsConfig, LeapsPosition, SwapEvent, SwapPair, User
+from app.models import LeapsConfig, LeapsPosition, PositionSnapshot, SwapEvent, SwapPair, User
 from app.position import SWAP_CASH_PREFIX
 from app.routes_position import _summary as position_summary
 
@@ -93,6 +93,27 @@ def leaps_summary(db: Session, user_id: int) -> dict | None:
             "open_at_cost": _r(at_cost), "closed": len(closed),
             "realized": _r(sum(float(p.returned) - float(p.invested) for p in closed)),
             "wins": sum(1 for p in closed if p.returned > p.invested)}
+
+
+RANGES = {"1M": 31, "3M": 92, "1Y": 366, "All": None}
+
+
+@router.get("/api/account/history")
+async def history(range: str = "1Y", user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    """My Position's value after each close, plus today's live value."""
+    from datetime import timedelta
+    days = RANGES.get(range, 366)
+    q = select(PositionSnapshot).where(PositionSnapshot.user_id == user.id)
+    if days:
+        q = q.where(PositionSnapshot.day >= datetime.now(NY).date() - timedelta(days=days))
+    pts = [{"day": s.day.isoformat(), "total": float(s.total), "cash": float(s.cash), "invested": float(s.invested),
+            "gain": float(s.gain) if s.gain is not None else None} for s in db.scalars(q.order_by(PositionSnapshot.day))]
+    pos = await position_summary(db, user)
+    t = pos["totals"]
+    today = datetime.now(NY).date().isoformat()
+    if t["count"] and not t["unpriced"] and (not pts or pts[-1]["day"] != today):
+        pts.append({"day": today, "total": t["total"], "cash": t["cash"], "invested": t["invested"], "gain": t["gain"], "live": True})
+    return {"points": pts, "range": range}
 
 
 @router.get("/api/account/overview")

@@ -49,3 +49,26 @@ def test_unrealized_and_expiring(market):  # noqa: F811
     assert r["unrealized"] == pytest.approx(tsla["gain"]) and tsla["gain"] == pytest.approx(r["invested"] - 38 * 10 * 100)
     assert r["expiring"] == []  # 400 days left
     assert c.get("/api/account/overview").json()["paper"]["leaps"] is None
+
+
+def test_daily_value_record_and_history(market, engine):  # noqa: F811
+    import asyncio
+    from datetime import date
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app import position_history
+    from app.marketdata.service import ProviderCache
+    from app.models import PositionSnapshot, User
+    c = _signed()
+    c.post("/api/position/holdings", json={"kind": "cash", "quantity": 5000, "label": "Bank"})
+    _hold(c, "TSLA", 500, EXP_A, 10, cost=38.0)
+    with Session(engine) as db:
+        uid = db.scalar(select(User.id))
+        assert asyncio.run(position_history.take_for(db, ProviderCache(), uid, date(2026, 12, 18)))
+        db.commit()
+        s = db.scalar(select(PositionSnapshot))
+        assert float(s.cash) == 5000 and float(s.total) == pytest.approx(5000 + float(s.invested)) and s.gain is not None
+    pts = c.get("/api/account/history?range=All").json()["points"]
+    assert pts[0]["day"] == "2026-12-18" and pts[-1].get("live") is True and len(pts) == 2

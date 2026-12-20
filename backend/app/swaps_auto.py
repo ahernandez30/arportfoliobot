@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import gates, notify, position_sync, swaps, swaps_service
+from app import gates, notify, position_sync, routes_trading, swaps, swaps_service
 from app.marketdata.base import MarketData, MarketDataError
 from app.models import OptionIvMark, SwapCandidate, SwapEvent, SwapLeg, SwapPair
 
@@ -75,7 +75,8 @@ async def alerts_and_auto(db: Session, p: SwapPair, ls: list[SwapLeg], view: dic
             state[key] = {"on": False, "at": prev.get("at")}
 
     if p.book == "paper" and p.auto:
-        ready = [t for t in view["targets"] if lists.get(t["leg"], {}).get("all_pass") and _tradeable(t, view, p)]
+        halted = routes_trading.halted(db, p.user_id)  # Stop all trading: no paper trades until resumed
+        ready = [] if halted else [t for t in view["targets"] if lists.get(t["leg"], {}).get("all_pass") and _tradeable(t, view, p)]
         best = max(ready, key=lambda t: t["ticket"]["edge"] or 0, default=None)
         if best and (p.last_auto_at is None or now - p.last_auto_at >= AUTO_GAP):
             t = best["ticket"]
@@ -231,6 +232,9 @@ async def rolls(db: Session, md: MarketData, p: SwapPair, ls: list[SwapLeg], vie
                               f"{swaps_service.label(lg)} has {dte} days left, but no later contract with a price was found.")
             continue
         iv = await roll_iv_check(md, new, today, now)
+        if p.book == "paper" and p.auto and routes_trading.halted(db, p.user_id):
+            done.append(f"roll held: trading stopped {lg.key}")
+            continue
         if p.book == "paper" and p.auto:
             if lg.key == p.held and (not old.get("bid") or (old.get("spread_pct") or 0) > AUTO_MAX_SPREAD):
                 continue  # try again tomorrow rather than sell into no market

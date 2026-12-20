@@ -15,3 +15,5 @@
 .acct-expiring li.roll strong { color: var(--paper); }
 .acct-trades-head { margin-top: 8px; }
 .acct-trades-head h2 { margin: 0; }
+.capital-chart-box { height: 240px; }
+.seg-mini { margin-left: auto; display: inline-flex; gap: 4px; }

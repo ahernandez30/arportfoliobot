@@ -2,8 +2,11 @@ import { Suspense, useState } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { useMe, useAuth } from './auth'
 import NewVersion from './NewVersion'
+import StopAll from './StopAll'
 import './Shell.css'
 
+// Capital Tracking, Live Trader, Master Chart and Backtest are off the menu (Rafa, 2026-12-20); their pages
+// still open by address and their data is kept.
 const TABS = [
   { to: '/', label: 'Dashboard', icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
   { to: '/option-charts', label: 'Option Charts', icon: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7' },
@@ -11,12 +14,8 @@ const TABS = [
   { to: '/technical', label: 'Technical Analysis', icon: 'M3 20h18M5 16l4-5 4 3 6-8M17 6h2v2' },
   { to: '/decision', label: 'Decision', icon: 'M12 3v18M5 7h14M7 7l-3 7h6zM17 7l-3 7h6z' },
   { to: '/leaps', label: 'LEAPS', icon: 'M4 18l5-6 4 3 7-9M20 6v5M20 6h-5' },
-  { to: '/capital', label: 'Capital Tracking', icon: 'M4 19V9M10 19V5M16 19v-7M22 19H2' },
   { to: '/accounts', label: 'Account Manager', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7' },
-  { to: '/live', label: 'Live Trader', icon: 'M13 2 4 14h7l-1 8 9-12h-7z' },
   { to: '/charts', label: 'Charts', icon: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z' },
-  { to: '/master', label: 'Master Chart', icon: 'M3 17l5-6 4 3 6-8 3 3M3 21h18' },
-  { to: '/backtest', label: 'Backtest', icon: 'M12 8v5l3 2M21 12a9 9 0 1 1-3-6.7M21 3v5h-5' },
   { to: '/config', label: 'Config', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4' },
 ]
 
@@ -80,6 +79,7 @@ export default function Shell() {
 
       <main className="content">
         <NewVersion />
+        <StopAll />
         <Suspense fallback={<p className="muted">Loading…</p>}>
           <Outlet />
         </Suspense>

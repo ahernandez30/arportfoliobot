@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api'
 import { changeClass, formatPct } from '../market/bars'
 import { formatMoney } from '../money'
+import CapitalChart from './CapitalChart'
 import './overview.css'
 
 type Holding = {
@@ -90,6 +91,8 @@ export default function AccountOverview() {
           </>
         )}
       </section>
+
+      {!empty && <CapitalChart />}
 
       {!empty && (
         <div className="acct-cols">

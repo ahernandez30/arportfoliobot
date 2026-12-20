@@ -210,3 +210,11 @@ def test_roll_if_acceptable_else_close_at_60_days(md, engine):
     assert r["done"] == ["closed TSLA: no roll"]
     with Session(engine) as db:
         assert "No acceptable roll by 60 days" in db.scalar(select(LeapsPosition)).exit_reason
+
+
+def test_stop_all_trading_means_looking_only(md, engine):
+    c = _setup(engine)
+    c.patch("/api/leaps/config", json={"pile_cash": 100000, "enabled": True})
+    c.post("/api/trading/stop")
+    r = _run(engine)
+    assert r["rows"]["TSLA"]["ready"] and r["done"] == [] and r["traded"] is False
