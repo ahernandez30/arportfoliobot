@@ -14,7 +14,9 @@ export function PositionTotals({ data, compact = false }: { data: PositionSummar
   const items = [
     { label: 'Account total', value: t ? formatMoney(t.total) : '—', note: t ? `${t.count} line${t.count === 1 ? '' : 's'}` : '', cls: '', big: true },
     { label: 'Today', value: t ? formatMoney(t.day_change, true) : '—', note: t?.day_change_pct != null ? formatPct(t.day_change_pct) : '', cls: t ? changeClass(t.day_change) : '' },
-    { label: 'Cash', value: t ? formatMoney(t.cash) : '—', note: t && t.total > 0 ? `${((t.cash / t.total) * 100).toFixed(1)}% of the account` : '', cls: '' },
+    { label: 'Cash', value: t ? formatMoney(t.cash) : '—', cls: '',
+      note: t && t.swap_cash > 0 ? `${formatMoney(t.cash_pile)} cash pile · ${formatMoney(t.swap_cash)} swap cash`
+        : t && t.total > 0 ? `${((t.cash / t.total) * 100).toFixed(1)}% of the account` : '' },
     { label: 'Invested', value: t ? formatMoney(t.invested) : '—', note: 'shares and contracts at market', cls: '' },
     { label: 'Gain', value: t?.gain != null ? formatMoney(t.gain, true) : '—', note: t?.gain_pct != null ? `${formatPct(t.gain_pct)} on ${formatMoney(t.cost)} cost` : 'where a cost was entered', cls: changeClass(t?.gain) },
   ]

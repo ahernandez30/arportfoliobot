@@ -1,3 +1,5 @@
+import type { GroupRow } from '../decision/types'
+import { CheckDots, CheckList } from './SwitchChecks'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api } from '../api'
 import { StatusLine } from '../config/common'
@@ -181,6 +183,7 @@ function Settings({ pair, onSaved, onClose, maxLegs }: { pair: Pair; onSaved: (l
     name: pair.name, alert_usd: String(pair.alert_usd), fee_per_contract: String(pair.fee_per_contract), home: pair.home, home_qty: String(pair.home_qty),
     cash: String(pair.cash), home_cost: pair.home_cost == null ? '' : String(pair.home_cost), note: pair.note,
   })
+  const [linked, setLinked] = useState(pair.linked)
   const [refs, setRefs] = useState<Record<string, string>>(Object.fromEntries(pair.legs.map((l) => [l.key, String(l.ref_qty)])))
   const [adding, setAdding] = useState<PickedLeg | null>(null)
   const [showAdd, setShowAdd] = useState(false)
@@ -192,7 +195,7 @@ function Settings({ pair, onSaved, onClose, maxLegs }: { pair: Pair; onSaved: (l
     await action.run(async () => {
       let l = await api<Listing>('PATCH', `/api/swaps/${pair.id}`, {
         name: f.name, alert_usd: Number(f.alert_usd), fee_per_contract: Number(f.fee_per_contract), home: f.home, home_qty: Number(f.home_qty),
-        cash: Number(f.cash), home_cost: f.home_cost === '' ? null : Number(f.home_cost), note: f.note,
+        cash: Number(f.cash), home_cost: f.home_cost === '' ? null : Number(f.home_cost), note: f.note, linked,
       })
       for (const leg of pair.legs) {
         if (leg.key !== f.home && refs[leg.key] !== String(leg.ref_qty)) {
@@ -264,6 +267,11 @@ function Settings({ pair, onSaved, onClose, maxLegs }: { pair: Pair; onSaved: (l
         <label className="field"><span>Name</span><input className="input" value={f.name} maxLength={80} onChange={set('name')} /></label>
         <label className="field"><span>Alert at edge ($)</span><input className="input num" value={f.alert_usd} onChange={set('alert_usd')} /></label>
         <label className="field"><span>Fee per contract ($)</span><input className="input num" value={f.fee_per_contract} onChange={set('fee_per_contract')} /></label>
+        <label className="check sync-check">
+          <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} />
+          <span>Keep My Position in step: each swap recorded here takes the sold contracts off My Position, adds the bought ones,
+            and puts the cash left over in its own line, “Swap cash · {pair.name}”, apart from your other cash.</span>
+        </label>
         <label className="field"><span>Home contract</span>
           <select className="select" value={f.home} onChange={set('home')}>
             {pair.legs.map((l) => <option key={l.key} value={l.key}>{l.key.toUpperCase()} · {l.label}</option>)}
@@ -287,7 +295,7 @@ function Settings({ pair, onSaved, onClose, maxLegs }: { pair: Pair; onSaved: (l
 
 type Panel = 'none' | 'ticket' | 'real' | 'charts' | 'history' | 'settings'
 
-export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSaved: (l: Listing) => void; maxLegs: number }) {
+export default function PairCard({ pair, onSaved, maxLegs, decision }: { pair: Pair; onSaved: (l: Listing) => void; maxLegs: number; decision?: GroupRow }) {
   const [panel, setPanel] = useState<Panel>('charts')
   const [picked, setPicked] = useState<LegKey | null>(null)
   const action = useAction()
@@ -318,7 +326,17 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
   const selLeg = sel ? v.legs[sel.leg] : undefined
   const homeInfo = pair.legs.find((l) => l.key === pair.home)
   const legsInOrder = pair.legs.map((l) => v.legs[l.key]).filter((l): l is LegView => l != null)
-  const verdict = best?.suggestion ?? { verdict: 'no_data' as const, title: 'No price', score: 0, reasons: [] }
+  const edgeVerdict = best?.suggestion ?? { verdict: 'no_data' as const, title: 'No price', score: 0, reasons: [] }
+  const checklist = (leg?: LegKey) => decision?.checklists.find((c) => c.leg === leg)
+  // The money edge alone never calls a swap: a "Swap now" whose checks fail shows as blocked.
+  const bestChecks = checklist(best?.leg)
+  const ready = decision?.checklists.find((c) => c.all_pass)
+  const verdict = ready
+    ? { ...edgeVerdict, verdict: 'swap' as const, title: ready.direction === 'home' ? 'Return home' : 'Swap now' }
+    : edgeVerdict.verdict === 'swap' && bestChecks && !bestChecks.all_pass
+      ? { ...edgeVerdict, verdict: 'close' as const, title: `Blocked: ${bestChecks.blocked_by.join(', ')}` }
+      : edgeVerdict
+  const verdictLeg = ready ? (ready.leg as LegKey) : best?.leg
 
   return (
     <div className={`panel pair-card ${VERDICT_CLASS[verdict.verdict]}`}>
@@ -330,10 +348,11 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
             <LegTag k={pair.held} /> <b>{pair.held_qty} × {held?.label}</b>
             {pair.held === pair.home ? <span className="muted small"> (home)</span> : <span className="muted small"> · home is {pair.home_qty} × {homeInfo?.label}</span>}
             <button className="link-btn small" onClick={() => toggle('real')}>change</button>
+            {pair.linked && <span className="badge sync-badge" title="Swaps here update My Position">In step with My Position</span>}
           </p>
         </div>
         <div className={`verdict ${VERDICT_CLASS[verdict.verdict]}`} title="The best swap from your Real Position">
-          <span className="verdict-title">{verdict.title}{best && (verdict.verdict === 'swap' || verdict.verdict === 'close') ? ` → ${best.leg.toUpperCase()}` : ''}</span>
+          <span className="verdict-title">{verdict.title}{verdictLeg && (verdict.verdict === 'swap' || edgeVerdict.verdict === 'close') ? ` → ${verdictLeg.toUpperCase()}` : ''}</span>
           <span className="verdict-score num" title="How strongly the numbers favour swapping now (0-100)">{verdict.score}</span>
         </div>
       </div>
@@ -343,7 +362,7 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
         <div className="table-wrap">
           <table className="table compact targets-table">
             <thead>
-              <tr><th>Swap your Real Position into</th><th>Move</th><th className="right">Edge</th><th className="right">Buys</th><th className="right">vs. reference</th><th>Suggestion</th><th /></tr>
+              <tr><th>Swap your Real Position into</th><th>Move</th><th className="right">Edge</th><th className="right">Buys</th><th className="right">vs. reference</th><th>Money edge</th><th>Checks</th><th /></tr>
             </thead>
             <tbody>
               {targets.map((t) => {
@@ -358,6 +377,7 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
                     <td className="num right">{t.ticket.direction === 'home' ? `${pair.home_qty} + ${formatMoney(t.ticket.suggested_cash)}` : t.ticket.max_qty ?? '—'}</td>
                     <td className={`num right ${changeClass(t.ticket.extra_qty)}`}>{t.ticket.extra_qty == null || t.ticket.direction === 'home' ? '—' : `${t.ticket.extra_qty >= 0 ? '+' : ''}${t.ticket.extra_qty} (ref ${t.ticket.ref_qty})`}</td>
                     <td><span className={`chip ${VERDICT_CLASS[t.suggestion.verdict]}`}>{t.suggestion.title}</span> <span className="muted small num">{t.suggestion.score}</span></td>
+                    <td><CheckDots c={checklist(t.leg)} /></td>
                     <td className="right"><button type="button" className={`btn btn-small ${on ? 'btn-primary' : ''}`} onClick={(e) => { e.stopPropagation(); setPicked(t.leg) }}>{on ? 'Shown' : 'Details'}</button></td>
                   </tr>
                 )
@@ -426,6 +446,13 @@ export default function PairCard({ pair, onSaved, maxLegs }: { pair: Pair; onSav
               {sel.suggestion.reasons.map((r, i) => <li key={i} className={`reason reason-${r.tone}`}>{r.text}</li>)}
             </ul>
           )}
+          {sel && checklist(sel.leg) && (
+            <div>
+              <span className="stat-label">Switch checks into <LegTag k={sel.leg} /></span>
+              <CheckList c={checklist(sel.leg)} />
+            </div>
+          )}
+          {decision?.home_ok === false && <p className="msg msg-warn small">Home contract {decision.home_label} doesn't qualify right now. See the Decision tab.</p>}
           {sel && sel.ticket.ratio_now != null && sel.ticket.breakeven_ratio != null && (
             <p className="muted small">
               Price ratio real bid ÷ {sel.leg.toUpperCase()} ask: <b className="num">{sel.ticket.ratio_now.toFixed(3)}</b> now; the edge turns positive above{' '}

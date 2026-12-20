@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import swaps
+from app import position_sync, swaps
 from app.marketdata.bars import NY
 from app.marketdata.base import MarketData, MarketDataError
 from app.models import LEG_KEYS, OptionIvMark, SwapEvent, SwapLeg, SwapMark, SwapPair
@@ -203,7 +203,7 @@ def label(lg: SwapLeg) -> str:
 
 def pair_dict(p: SwapPair, ls: list[SwapLeg], evs: list[SwapEvent]) -> dict:
     return {
-        "id": p.id, "name": p.name, "status": p.status, "home": p.home, "held": p.held,
+        "id": p.id, "name": p.name, "status": p.status, "home": p.home, "held": p.held, "linked": bool(p.linked),
         "home_qty": int(p.home_qty), "held_qty": int(p.held_qty),
         "cash": float(p.cash), "home_cost": float(p.home_cost) if p.home_cost is not None else None,
         "alert_usd": float(p.alert_usd), "fee_per_contract": float(p.fee_per_contract), "note": p.note,
@@ -240,6 +240,8 @@ def apply_swap(db: Session, p: SwapPair, ls: list[SwapLeg], to_key: str, sell_pr
                    bought_qty=buy_qty, bought_price=buy_price, fees=fees, cash_change=cash_change,
                    prev_held_qty=sold, prev_ref_qty=int(sold_leg.ref_qty), prev_home_qty=int(p.home_qty), note=note)
     db.add(ev)
+    if p.linked:
+        position_sync.apply(db, p, ev, sold_leg, bought_leg)  # raises SyncError; the caller rolls back
     # Swapping back into the contract just sold is measured against the count just sold.
     if sold_leg.key != p.home:
         sold_leg.ref_qty = sold
@@ -258,6 +260,7 @@ def undo_last(db: Session, p: SwapPair, ls: list[SwapLeg]) -> bool:
         return False
     ev = evs[-1]
     by_key = {lg.key: lg for lg in ls}
+    position_sync.undo(db, p, ev, by_key.get(ev.from_leg), by_key.get(ev.to_leg))  # raises SyncError
     p.held = ev.from_leg
     p.held_qty = ev.prev_held_qty
     if ev.from_leg in by_key:

@@ -86,9 +86,12 @@ def money(x: Decimal | None) -> float | None:
     return None if x is None else float(ledger.cents(x))
 
 
+SWAP_CASH_PREFIX = "Swap cash · "  # see app.position_sync
+
+
 def summarize(items: list[Holding], quotes: dict[str, Quote], today: date) -> dict:
     rows = []
-    cash = value = day_change = cost_total = value_with_cost = ZERO
+    cash = swap_cash = value = day_change = cost_total = value_with_cost = ZERO
     unpriced = 0
     for h in items:
         mult = ledger.multiplier("option" if h.kind == "option" else "stock")
@@ -103,6 +106,8 @@ def summarize(items: list[Holding], quotes: dict[str, Quote], today: date) -> di
         }
         if h.kind == "cash":
             cash += qty
+            if (h.label or "").startswith(SWAP_CASH_PREFIX):
+                swap_cash += qty  # left over from a group's swaps, kept apart from the cash pile
             row.update(price=None, value=money(qty), day_change=0.0, gain=None, gain_pct=None)
             rows.append(row)
             continue
@@ -138,6 +143,7 @@ def summarize(items: list[Holding], quotes: dict[str, Quote], today: date) -> di
     return {
         "totals": {
             "total": money(total), "cash": money(cash), "invested": money(value),
+            "swap_cash": money(swap_cash), "cash_pile": money(cash - swap_cash),
             "day_change": money(day_change),
             "day_change_pct": float(round(day_change / prev_total * 100, 4)) if prev_total > 0 else None,
             "cost": money(cost_total) if cost_total > 0 else None, "gain": money(gain),

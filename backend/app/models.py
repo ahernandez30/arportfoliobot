@@ -748,6 +748,7 @@ class SwapPair(Base):
     status: Mapped[str] = mapped_column(String(10), default="active")
     home: Mapped[str] = mapped_column(String(1), default="a")
     held: Mapped[str] = mapped_column(String(1), default="a")
+    linked: Mapped[bool] = mapped_column(Boolean, default=False)  # swaps also update My Position
     home_qty: Mapped[int] = mapped_column(BigInteger)
     held_qty: Mapped[int] = mapped_column(BigInteger)
     # Money kept from swaps (can go below zero if a return home cost more than the sale brought).
@@ -810,6 +811,8 @@ class SwapEvent(Base):
     prev_held_qty: Mapped[int] = mapped_column(BigInteger)
     prev_ref_qty: Mapped[int] = mapped_column(BigInteger)  # the sold contract's reference count
     prev_home_qty: Mapped[int] = mapped_column(BigInteger)
+    synced: Mapped[bool] = mapped_column(Boolean, default=False)  # My Position was updated with this swap
+    sold_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))  # the sold holding's cost, for undo
     note: Mapped[str] = mapped_column(String(200), default="")
 
 

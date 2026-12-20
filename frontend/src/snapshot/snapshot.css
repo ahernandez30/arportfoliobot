@@ -11,3 +11,4 @@
 .snap-off td { opacity: 0.45; }
 .snap-saved { display: grid; gap: 8px; justify-items: start; }
 .snap-saved p { margin: 0; }
+.snap-linked { display: flex; gap: 8px; align-items: flex-start; font-size: 0.88rem; }

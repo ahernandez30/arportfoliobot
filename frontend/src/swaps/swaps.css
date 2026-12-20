@@ -884,3 +884,16 @@
   white-space: normal;
   min-width: 150px;
 }
+
+.switch-dots { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.switch-dots i { width: 9px; height: 9px; border-radius: 50%; }
+.switch-dots i.p, .switch-checks .p .mark { background: var(--gain); color: var(--panel); }
+.switch-dots i.f, .switch-checks .f .mark { background: var(--loss); color: var(--panel); }
+.switch-dots i.u, .switch-checks .u .mark { background: var(--text-2); color: var(--panel); }
+.switch-dots b { margin-left: 5px; font-size: 0.75rem; }
+.switch-dots b.ready { color: var(--gain); }
+.switch-dots b.blocked { color: var(--text-2); }
+.switch-checks { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 0.82rem; }
+.switch-checks .mark { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; font-size: 0.65rem; font-weight: 800; margin-right: 6px; }
+.sync-check { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem; }
+.sync-badge { margin-left: 6px; color: var(--gain); border-color: color-mix(in srgb, var(--gain) 45%, var(--border)); }

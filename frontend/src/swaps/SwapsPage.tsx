@@ -4,6 +4,7 @@ import { useMe } from '../auth'
 import { alerting } from './logic'
 import NewPairForm from './NewPairForm'
 import PairCard from './PairCard'
+import type { GroupRow } from '../decision/types'
 import type { Listing } from './types'
 import './swaps.css'
 
@@ -16,12 +17,17 @@ export default function SwapsPage() {
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [archived, setArchived] = useState(false)
+  const [checks, setChecks] = useState<Record<number, GroupRow>>({})
 
   const load = useCallback(async () => {
     if (document.visibilityState !== 'visible') return
     try {
       setData(await api<Listing>('GET', `/api/swaps${archived ? '?archived=true' : ''}`))
       setError(null)
+      // The same switch checks the Decision tab uses, so both pages agree.
+      api<{ groups: GroupRow[] }>('GET', '/api/decision')
+        .then((d) => setChecks(Object.fromEntries(d.groups.map((g) => [g.id, g]))))
+        .catch(() => {})
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not load the swaps.')
     }
@@ -68,7 +74,7 @@ export default function SwapsPage() {
           <button className="btn btn-primary" onClick={() => setAdding(true)}>New group</button>
         </div>
       )}
-      {pairs.map((p) => <PairCard key={p.id} pair={p} onSaved={setData} maxLegs={data?.max_legs ?? 5} />)}
+      {pairs.map((p) => <PairCard key={p.id} pair={p} onSaved={setData} maxLegs={data?.max_legs ?? 12} decision={checks[p.id]} />)}
 
       {data && pairs.length > 0 && (
         <p className="muted small">

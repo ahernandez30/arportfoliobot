@@ -47,6 +47,7 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(true)
+  const [linked, setLinked] = useState(false)
   const options = holdings.filter((h) => h.kind === 'option' && h.strike != null && h.expiration && h.option_type)
 
   const home = (): Leg | null => pick && { underlying: pick.underlying, option_type: pick.option_type, strike: pick.strike, expiration: pick.expiration }
@@ -57,6 +58,7 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
     setQty(String(h.quantity))
     setPreview(null)
     setChoosing(false)
+    setLinked(true)
   }
 
   const take = async () => {
@@ -81,7 +83,7 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
     setBusy(true)
     setError(null)
     try {
-      await api('POST', '/api/snapshots', { ...body(), legs })
+      await api('POST', '/api/snapshots', { ...body(), legs, linked })
       setSaved(`Saved. ${legs.length + 1} contracts, counts frozen at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not save the snapshot.')
@@ -177,6 +179,10 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
                   </tbody>
                 </table>
               </div>
+              <label className="check snap-linked">
+                <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} />
+                <span>Keep My Position in step: swaps recorded on this snapshot update My Position, with leftover cash in its own “Swap cash” line.</span>
+              </label>
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy || chosen.size === 0} onClick={() => void save()}>{busy ? 'Saving…' : `Save snapshot (${chosen.size + 1} contracts)`}</button>
                 <span className="muted small">Counts are frozen at the prices when you save.</span>

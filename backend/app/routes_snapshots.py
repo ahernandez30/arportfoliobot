@@ -34,6 +34,7 @@ class SnapshotSave(SnapshotIn):
     legs: list[LegIn] = Field(min_length=1, max_length=MAX_COMPARABLES)
     name: str = Field("", max_length=80)
     alert_usd: Decimal = Field(Decimal("1000"), gt=0, le=Decimal("100000000"), decimal_places=2)
+    linked: bool = False  # swaps also update My Position
 
 
 async def _home(md, body: SnapshotIn) -> tuple[dict, float]:
@@ -93,5 +94,5 @@ async def save(body: SnapshotSave, user: User = Depends(current_user), db: Sessi
     day = datetime.now(NY).strftime("%b %-d")
     name = body.name.strip() or f"Snapshot {day} · {body.home.label()}"[:80]
     group = NewGroup(name=name, legs=[body.home, *body.legs], real=0, home=0, home_qty=body.home_qty,
-                     home_cost=body.home_cost, alert_usd=body.alert_usd)
+                     home_cost=body.home_cost, alert_usd=body.alert_usd, linked=body.linked)
     return await create_group(group, user, db)

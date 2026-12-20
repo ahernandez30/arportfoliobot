@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
-from app import routes_market, swaps, swaps_service
+from app import position_sync, routes_market, swaps, swaps_service
 from app.auth import current_user
 from app.db import get_db
 from app.inputs import Strict
@@ -75,6 +75,7 @@ class NewGroup(Strict):
     alert_usd: Decimal = Field(Decimal("1000"), gt=0, le=Decimal("100000000"), decimal_places=2)
     fee_per_contract: Decimal = Field(Decimal("0"), ge=0, le=Decimal("50"), decimal_places=2)
     note: str = Field("", max_length=300)
+    linked: bool = False  # swaps also update My Position
 
     @model_validator(mode="after")
     def _legs(self):
@@ -90,6 +91,7 @@ class NewGroup(Strict):
 class GroupEdit(Strict):
     name: str | None = Field(None, max_length=80)
     status: Literal["active", "archived"] | None = None
+    linked: bool | None = None
     held: str | None = Field(None, pattern="^[a-l]$")  # the real position
     held_qty: int | None = Field(None, ge=0, le=MAX_QTY)
     home: str | None = Field(None, pattern="^[a-l]$")
@@ -197,7 +199,7 @@ async def create_group(body: NewGroup, user: User = Depends(current_user), db: S
                  status="active", home=keys[body.home], held=keys[body.real], home_qty=body.home_qty,
                  held_qty=body.home_qty if body.real == body.home else body.held_qty, cash=Decimal("0"),
                  home_cost=body.home_cost, alert_usd=body.alert_usd, fee_per_contract=body.fee_per_contract,
-                 note=body.note)
+                 note=body.note, linked=body.linked)
     db.add(p)
     db.flush()
     ls = []
@@ -218,6 +220,7 @@ async def edit_group(pair_id: int, body: GroupEdit, user: User = Depends(current
     p, ls = _own(db, user, pair_id)
     keys = {lg.key for lg in ls}
     changes = body.model_dump(exclude_unset=True)
+    old_name = p.name
     for k in ("held", "home"):
         if changes.get(k) is not None and changes[k] not in keys:
             raise HTTPException(422, "That contract is not in this group.")
@@ -227,6 +230,7 @@ async def edit_group(pair_id: int, body: GroupEdit, user: User = Depends(current
         setattr(p, k, v.strip() if isinstance(v, str) and k == "name" else v)
     if not p.name:
         p.name = " / ".join(dict.fromkeys(lg.underlying for lg in ls))
+    position_sync.rename_cash(db, user.id, old_name, p.name)  # the group's swap cash line follows its name
     p.updated_at = datetime.now(timezone.utc)
     db.commit()
     return await _listing(db, user)
@@ -329,7 +333,11 @@ async def record_swap(pair_id: int, body: SwapIn, user: User = Depends(current_u
             qty = int(p.home_qty) if body.to_leg == p.home else int(proceeds // (buy * swaps.MULT + fee))
             if qty <= 0:
                 raise HTTPException(409, "The sale would not buy even one of that contract.")
-    swaps_service.apply_swap(db, p, ls, body.to_leg, sell, buy, qty, datetime.now(timezone.utc), body.note)
+    try:
+        swaps_service.apply_swap(db, p, ls, body.to_leg, sell, buy, qty, datetime.now(timezone.utc), body.note)
+    except position_sync.SyncError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc))
     db.commit()
     return await _listing(db, user)
 
@@ -337,8 +345,12 @@ async def record_swap(pair_id: int, body: SwapIn, user: User = Depends(current_u
 @router.post("/api/swaps/{pair_id}/undo")
 async def undo_swap(pair_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     p, ls = _own(db, user, pair_id)
-    if not swaps_service.undo_last(db, p, ls):
-        raise HTTPException(409, "There is no swap to undo.")
+    try:
+        if not swaps_service.undo_last(db, p, ls):
+            raise HTTPException(409, "There is no swap to undo.")
+    except position_sync.SyncError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc))
     db.commit()
     return await _listing(db, user)
 

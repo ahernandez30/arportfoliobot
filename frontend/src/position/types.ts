@@ -29,6 +29,8 @@ export type PositionSummary = {
   totals: {
     total: number
     cash: number
+    swap_cash: number
+    cash_pile: number
     invested: number
     day_change: number
     day_change_pct: number | null

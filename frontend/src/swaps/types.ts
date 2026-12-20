@@ -112,6 +112,7 @@ export type Pair = {
   cash: number
   home_cost: number | null
   alert_usd: number
+  linked: boolean
   fee_per_contract: number
   note: string
   created_at: string | null
