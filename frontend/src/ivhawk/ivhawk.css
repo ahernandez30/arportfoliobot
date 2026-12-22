@@ -1,0 +1,38 @@
+.hawk-intro { margin: 0 0 12px; max-width: 900px; }
+.hawk-add { margin-bottom: 16px; }
+.hawk-counts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.hawk-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--text-2); }
+.hawk-tag.hawk-buy { color: var(--gain); border-color: var(--gain); }
+.hawk-tag.hawk-high { color: var(--loss); border-color: var(--loss); }
+.hawk-tag.hawk-low { color: var(--accent); border-color: var(--accent); }
+.hawk-row { cursor: pointer; }
+.hawk-row .sym { white-space: nowrap; }
+.hawk-open { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 4px 6px 4px 0; font: inherit; }
+.hawk-from { padding-left: 20px; max-width: 240px; white-space: normal; }
+.hawk-range { display: flex; align-items: center; gap: 8px; min-width: 200px; }
+.hawk-bar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--border); }
+.hawk-median { position: absolute; top: -4px; width: 2px; height: 14px; margin-left: -1px; background: var(--text-2); }
+.hawk-dot { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--text); border: 2px solid var(--panel); }
+.hawk-dot-buy { background: var(--gain); }
+.hawk-dot-high { background: var(--loss); }
+.hawk-dot-low { background: var(--accent); }
+.hawk-detail td { background: var(--menu); }
+.hawk-detail p { margin: 0 0 8px; white-space: normal; }
+.hawk-chart { margin: 0 0 8px; }
+.hawk-chart svg { display: block; width: 100%; height: 120px; margin-top: 6px; }
+.hawk-chart-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.hawk-chart-median { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+.hawk-rules { margin-top: 16px; }
+.hawk-rules h2 { margin: 0 0 8px; }
+.hawk-rules ul { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+/* Phones: contract, status and IV in the table; the rest moves into the details. */
+.hawk-phone { display: none; }
+@media (max-width: 760px) {
+  .hawk-table th:nth-child(n + 4), .hawk-row td:nth-child(n + 4) { display: none; }
+  .hawk-table { min-width: 0; width: 100%; }
+  .hawk-table th, .hawk-table td { padding-left: 8px; padding-right: 8px; }
+  .hawk-detail td { white-space: normal; }
+  .hawk-row .sym, .hawk-tag { white-space: normal; }
+  .hawk-tag { border-radius: 10px; }
+  .hawk-detail .hawk-phone { display: block; }
+}

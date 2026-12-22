@@ -10,6 +10,7 @@ import './Shell.css'
 const TABS = [
   { to: '/', label: 'Dashboard', icon: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' },
   { to: '/option-charts', label: 'Option Charts', icon: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7' },
+  { to: '/iv-hawk', label: 'IV Hawk', icon: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z' },
   { to: '/fundamentals', label: 'Fundamentals', icon: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5' },
   { to: '/technical', label: 'Technical Analysis', icon: 'M3 20h18M5 16l4-5 4 3 6-8M17 6h2v2' },
   { to: '/decision', label: 'Decision', icon: 'M12 3v18M5 7h14M7 7l-3 7h6zM17 7l-3 7h6z' },

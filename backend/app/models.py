@@ -1131,3 +1131,17 @@ class PositionSnapshot(Base):
     cash: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     invested: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     gain: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+
+
+class HawkContract(Base):
+    """IV Hawk's row for one option contract. `added`: the user put it on IV Hawk by hand (the ones from the
+    Dashboard and Option Charts come along by themselves). `alert_state`: what was last announced, so the
+    same news is not sent twice."""
+
+    __tablename__ = "hawk_contracts"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    contract: Mapped[str] = mapped_column(String(32), primary_key=True)
+    added: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    alert_state: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

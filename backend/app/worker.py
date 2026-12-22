@@ -12,7 +12,7 @@ import logging
 import signal
 import threading
 
-from app import auto_trader, data_jobs, fundamentals_worker, leaps_worker, paper_worker, position_history, snapshots, swaps_worker
+from app import auto_trader, data_jobs, fundamentals_worker, iv_hawk_worker, leaps_worker, paper_worker, position_history, snapshots, swaps_worker
 from app.config import get_settings
 from app.db import get_engine, record_heartbeat
 from app.feed import FeedManager
@@ -51,6 +51,7 @@ async def run_async(stop: asyncio.Event, *, feeds: bool = True) -> None:
         tasks.append(asyncio.create_task(swaps_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(fundamentals_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(leaps_worker.run(get_engine(), stop)))
+        tasks.append(asyncio.create_task(iv_hawk_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(position_history.run(get_engine(), stop)))
     await asyncio.gather(*tasks)
     log.info("worker stopped")
