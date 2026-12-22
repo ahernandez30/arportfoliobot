@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { useCallback, useState } from 'react'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { changeClass, formatPct, formatPrice } from './bars'
 import ChainPicker, { type ChainPick } from '../swaps/ChainPicker'
 import { occSymbol } from './occ'
@@ -34,19 +35,13 @@ export default function ContractWatchlist({ contracts, onChange, defaultSymbol }
   const [adding, setAdding] = useState(contracts.length === 0)
   const key = contracts.join(',')
 
-  useEffect(() => {
+  const load = useCallback((live: () => boolean) => {
     if (!key) return
-    let cancelled = false
-    const load = () => {
-      if (document.visibilityState !== 'visible') return
-      api<{ rows: Row[] }>('GET', `/api/market/contracts?symbols=${encodeURIComponent(key)}`)
-        .then((r) => { if (!cancelled) { setRows(r.rows); setError(null) } })
-        .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load the contracts.'))
-    }
-    load()
-    const t = window.setInterval(load, REFRESH_MS)
-    return () => { cancelled = true; window.clearInterval(t) }
+    return api<{ rows: Row[] }>('GET', `/api/market/contracts?symbols=${encodeURIComponent(key)}`)
+        .then((r) => { if (live()) { setRows(r.rows); setError(null) } })
+        .catch((e) => live() && setError(errorText(e, 'Could not load the contracts.')))
   }, [key])
+  usePolling(load, REFRESH_MS)
 
   function add(p: ChainPick) {
     const sym = occSymbol(p.underlying, p.expiration, p.option_type, p.strike)

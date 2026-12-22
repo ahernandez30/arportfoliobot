@@ -1,5 +1,6 @@
 """Technical Analysis: indicators, levels, trendlines, the Good/Medium/Bad score, and the tab's API."""
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -138,3 +139,18 @@ def test_drawings(md):
     assert len(c.get("/api/ta/drawings?symbol=TSLA").json()["drawings"]) == 1
     c.delete("/api/ta/drawings?symbol=TSLA")
     assert c.get("/api/ta/drawings?symbol=TSLA").json()["drawings"] == []
+
+
+def test_analyze_remembers_but_never_shares_an_answer(monkeypatch):
+    """The same candles are worked out once, and a caller changing its copy never changes the next one's."""
+    bars = [Bar(i * 86400, 100 + i % 7, 102 + i % 7, 99 + i % 7, 101 + i % 5, 1000 + i) for i in range(250)]
+    first = ta.analyze(bars)
+    runs = ta._analyze.cache_info().misses
+    first["parts"].clear()
+    first["score"] = -1
+    again = ta.analyze(list(bars))
+    assert ta._analyze.cache_info().misses == runs
+    assert again["score"] >= 0 and len(again["parts"]) == 5
+    # A new last price is a new answer.
+    moved = bars[:-1] + [replace(bars[-1], close=bars[-1].close + 5, high=bars[-1].high + 5)]
+    assert ta.analyze(moved)["indicators"]["last"] == again["indicators"]["last"] + 5

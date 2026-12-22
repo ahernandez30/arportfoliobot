@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
 import { changeClass, formatPrice } from '../market/bars'
@@ -76,7 +76,7 @@ export function RollBanner({ pair, legKey, onSaved }: { pair: Pair; legKey: LegK
     let cancelled = false
     api<RollPreview>('GET', `/api/swaps/${pair.id}/legs/${legKey}/roll`)
       .then((r) => { if (!cancelled) { setPreview(r); setSell(r.old_bid?.toString() ?? ''); setBuy(r.ask?.toString() ?? '') } })
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not find a contract to roll into.'))
+      .catch((e) => !cancelled && setError(errorText(e, 'Could not find a contract to roll into.')))
     return () => { cancelled = true }
   }, [open, preview, pair.id, legKey])
 

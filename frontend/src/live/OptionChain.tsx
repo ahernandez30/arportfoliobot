@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Chain, type ChainSide } from '../api'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api, errorText, type Chain, type ChainSide } from '../api'
+import { usePolling } from '../usePolling'
 import { formatPct, formatPrice, changeClass } from '../market/bars'
 import { formatDay } from '../money'
 import { SYMBOL_RE } from '../forms'
@@ -33,28 +34,19 @@ export default function OptionChain({ symbol, onSymbol, onPick, picked }: {
         setExpiration(r.expirations[0] ?? null)
         if (!r.expirations.length) setError(`No listed options for ${symbol}.`)
       })
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load expirations.'))
+      .catch((e) => !cancelled && setError(errorText(e, 'Could not load expirations.')))
     return () => {
       cancelled = true
     }
   }, [symbol])
 
-  useEffect(() => {
+  const loadChain = useCallback((live: () => boolean) => {
     if (!expiration) return
-    let cancelled = false
-    const load = () => {
-      if (document.visibilityState !== 'visible') return
-      api<Chain>('GET', `/api/market/chain?symbol=${encodeURIComponent(symbol)}&expiration=${expiration}`)
-        .then((c) => { if (!cancelled) { setChain(c); setError(null) } })
-        .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load the chain.'))
-    }
-    load()
-    const timer = window.setInterval(load, 5000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
+    return api<Chain>('GET', `/api/market/chain?symbol=${encodeURIComponent(symbol)}&expiration=${expiration}`)
+        .then((c) => { if (live()) { setChain(c); setError(null) } })
+        .catch((e) => live() && setError(errorText(e, 'Could not load the chain.')))
   }, [symbol, expiration])
+  usePolling(loadChain, 5000)
 
   function submit(e: FormEvent) {
     e.preventDefault()

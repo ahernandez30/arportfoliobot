@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import type { Action, Check, Checklist, DecisionData, GroupRow, StockRow, Verdict } from './types'
 import './decision.css'
 
@@ -24,14 +25,13 @@ export default function DecisionPage() {
       setData((d) => (d ? { ...d, notes: r.notes } : d))
       setExplainError(r.error)
     } catch (e) {
-      setExplainError(e instanceof ApiError ? e.message : 'Could not get the explanations.')
+      setExplainError(errorText(e, 'Could not get the explanations.'))
     } finally {
       setExplaining(false)
     }
   }, [])
 
   const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
     try {
       const d = await api<DecisionData>('GET', '/api/decision')
       setData(d)
@@ -44,15 +44,11 @@ export default function DecisionPage() {
         void explain()
       }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load the Decision tab.')
+      setError(errorText(e, 'Could not load the Decision tab.'))
     }
   }, [explain])
 
-  useEffect(() => {
-    void load()
-    const t = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, REFRESH_MS)
 
   return (
     <div className="page page-wide dec-page">

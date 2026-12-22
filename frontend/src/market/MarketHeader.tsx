@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api'
+import { usePolling } from '../usePolling'
 import { FeedBadge, useFeed } from './feed'
 
 type Status = { provider: string | null; realtime: boolean; clock: { state: string; description: string } | null; detail: string | null }
@@ -16,12 +17,7 @@ const MARKET_LABEL: Record<string, string> = {
 export function MarketState() {
   const { status: feed } = useFeed()
   const [status, setStatus] = useState<Status | null>(null)
-  useEffect(() => {
-    const load = () => api<Status>('GET', '/api/market/status').then(setStatus).catch(() => undefined)
-    void load()
-    const timer = window.setInterval(load, 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  usePolling(useCallback(() => api<Status>('GET', '/api/market/status').then(setStatus).catch(() => undefined), []), 60_000)
   return (
     <div className="actions market-state">
       {status?.clock && <span className="badge">{MARKET_LABEL[status.clock.state] ?? status.clock.state}</span>}

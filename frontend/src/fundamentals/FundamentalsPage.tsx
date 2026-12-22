@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import type { WatchRow } from '../market/Watchlist'
 import { ago, cap, daysUntil, INTERVALS, intervalLabel, KIND_LABEL, pct, plain, rangeSpot, toneWord } from './logic'
 import type { Item, Kind, Listing, Sentiment, Snapshot, Status } from './types'
@@ -18,25 +19,22 @@ export default function FundamentalsPage() {
   const [sentiment, setSentiment] = useState<Sentiment | ''>('')
   const [prices, setPrices] = useState<Record<string, number | null>>({})
 
-  const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
+  const load = useCallback(async (live: () => boolean) => {
     const q = new URLSearchParams()
     if (symbol) q.set('symbol', symbol)
     if (kind) q.set('kind', kind)
     if (sentiment) q.set('sentiment', sentiment)
     try {
-      setData(await api<Listing>('GET', `/api/fundamentals${q.size ? `?${q}` : ''}`))
+      const d = await api<Listing>('GET', `/api/fundamentals${q.size ? `?${q}` : ''}`)
+      if (!live()) return
+      setData(d)
       setError(null)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load Fundamentals.')
+      if (live()) setError(errorText(e, 'Could not load Fundamentals.'))
     }
   }, [symbol, kind, sentiment])
 
-  useEffect(() => {
-    void load()
-    const t = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, REFRESH_MS)
 
   useEffect(() => {
     api<{ rows: WatchRow[] }>('GET', '/api/market/watchlist')
@@ -88,7 +86,7 @@ function StatusBar({ status, onChange }: { status: Status; onChange: (s: Status)
       onChange(await api<Status>('PATCH', '/api/fundamentals/config', body))
       setErr(null)
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Could not save.')
+      setErr(errorText(e, 'Could not save.'))
     } finally {
       setBusy(false)
     }
@@ -99,7 +97,7 @@ function StatusBar({ status, onChange }: { status: Status; onChange: (s: Status)
       onChange(await api<Status>('POST', '/api/fundamentals/run'))
       setErr(null)
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Could not start the search.')
+      setErr(errorText(e, 'Could not start the search.'))
     } finally {
       setBusy(false)
     }

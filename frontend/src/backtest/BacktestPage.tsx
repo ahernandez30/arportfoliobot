@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { useMe } from '../auth'
 import { Field, Segmented, StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
@@ -504,7 +504,7 @@ export default function BacktestPage() {
         loadRuns()
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'The backtest could not run.')
+      setError(errorText(err, 'The backtest could not run.'))
     } finally {
       setRunning(false)
     }

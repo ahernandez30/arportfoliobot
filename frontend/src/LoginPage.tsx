@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { api, ApiError, type LoginResult } from './api'
+import { api, ApiError, errorText, type LoginResult } from './api'
 import { useAuth } from './auth'
 import { emailProblem } from './forms'
 import './LoginPage.css'
@@ -33,7 +33,7 @@ export function CodeStep({ onDone, onRestart }: { onDone: () => void; onRestart:
       await api('POST', '/api/auth/code', { code: digits })
       onDone()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong.')
+      setError(errorText(err, 'Something went wrong.'))
       if (err instanceof ApiError && err.status === 401 && /expired/.test(err.message)) onRestart()
       setCode('')
     } finally {
@@ -102,7 +102,7 @@ export default function LoginPage() {
       if (r.status === 'code_required') setNeedCode(true)
       else await finish()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong.')
+      setError(errorText(err, 'Something went wrong.'))
     } finally {
       setBusy(false)
     }

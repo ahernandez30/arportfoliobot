@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { LABEL_WORD, money } from './logic'
 import TaChart, { type Tool } from './TaChart'
 import type { Detail, Drawing, Point, Row } from './types'
@@ -17,22 +18,17 @@ export default function TaPage() {
   const [symbol, setSymbol] = useState<string | null>(null)
 
   const loadRows = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
     try {
       const r = await api<{ rows: Row[] }>('GET', '/api/ta')
       setRows(r.rows)
       setError(null)
       setSymbol((s) => s ?? r.rows[0]?.symbol ?? null)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load Technical Analysis.')
+      setError(errorText(e, 'Could not load Technical Analysis.'))
     }
   }, [])
 
-  useEffect(() => {
-    void loadRows()
-    const t = window.setInterval(() => void loadRows(), REFRESH_MS)
-    return () => window.clearInterval(t)
-  }, [loadRows])
+  usePolling(loadRows, REFRESH_MS)
 
   return (
     <div className="page page-wide ta-page">
@@ -97,21 +93,18 @@ function StockView({ symbol }: { symbol: string }) {
   const [color, setColor] = useState(COLORS[0])
   const [msg, setMsg] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
+  const load = useCallback(async (live: () => boolean) => {
     try {
-      setData(await api<Detail>('GET', `/api/ta/${encodeURIComponent(symbol)}`))
+      const d = await api<Detail>('GET', `/api/ta/${encodeURIComponent(symbol)}`)
+      if (!live()) return
+      setData(d)
       setError(null)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load the chart.')
+      if (live()) setError(errorText(e, 'Could not load the chart.'))
     }
   }, [symbol])
 
-  useEffect(() => {
-    void load()
-    const t = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, REFRESH_MS)
 
   const setDrawings = (f: (d: Drawing[]) => Drawing[]) => setData((d) => (d ? { ...d, drawings: f(d.drawings) } : d))
 
@@ -121,7 +114,7 @@ function StockView({ symbol }: { symbol: string }) {
       setDrawings((list) => [...list, d])
       setMsg(null)
     } catch (e) {
-      setMsg(e instanceof ApiError ? e.message : 'Could not save the line.')
+      setMsg(errorText(e, 'Could not save the line.'))
     }
   }
 

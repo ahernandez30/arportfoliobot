@@ -60,8 +60,7 @@ async def build(db: Session, user: User) -> dict:
     facts = await switch_checks.leg_facts(db, user.id, md, groups, stock_bars, funds, today, cache)
     group_rows = [decision.group_verdict(g, stocks, facts.get(g["id"], {})) for g in groups]
 
-    order = [s for s in symbols]
-    stock_rows = sorted((stocks[s] for s in order), key=lambda r: (not r["in_watchlist"], -(r["score"] if r["score"] is not None else -1)))
+    stock_rows = sorted((stocks[s] for s in symbols), key=lambda r: (not r["in_watchlist"], -(r["score"] if r["score"] is not None else -1)))
     for r in stock_rows:
         r["note_key"] = f"s:{r['symbol']}:{r['verdict']}:{r['score']}:{today}" if r.get("verdict") else None
     for g in group_rows:

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { formatMoney } from '../money'
 import type { Check, Config, LeapsData, Position, Row } from './types'
 import './leaps.css'
@@ -15,20 +16,15 @@ export default function LeapsPage() {
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
     try {
       setData(await api<LeapsData>('GET', '/api/leaps'))
       setError(null)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load LEAPS.')
+      setError(errorText(e, 'Could not load LEAPS.'))
     }
   }, [])
 
-  useEffect(() => {
-    void load()
-    const t = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, REFRESH_MS)
 
   const runNow = async () => {
     setBusy(true)
@@ -36,7 +32,7 @@ export default function LeapsPage() {
       await api('POST', '/api/leaps/run')
       await load()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not run the engine.')
+      setError(errorText(e, 'Could not run the engine.'))
     } finally {
       setBusy(false)
     }
@@ -159,7 +155,7 @@ function Settings({ config, onSaved }: { config: Config; onSaved: (c: Partial<Co
       onSaved(c)
       setMsg('Saved.')
     } catch (e) {
-      setMsg(e instanceof ApiError ? e.message : 'Could not save.')
+      setMsg(errorText(e, 'Could not save.'))
     }
   }
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value.replace(/[^0-9.]/g, '') })

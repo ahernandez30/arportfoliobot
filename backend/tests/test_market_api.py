@@ -1,10 +1,8 @@
 """Market data endpoints and saved layouts, including per-user separation."""
 import pytest
-from sqlalchemy import select
 
 from app import routes_market
 from app.marketdata import service
-from app.models import ApiKey
 from tests.conftest import make_user, signed_in
 from tests.fakes import FakeMarketData, quote
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError, type AutoStatus, type PaperEventView, type PaperPositionView, type PaperSummary } from '../api'
+import { api, errorText, type AutoStatus, type PaperEventView, type PaperPositionView, type PaperSummary } from '../api'
+import { usePolling } from '../usePolling'
 import { useMe } from '../auth'
 import { Segmented, StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
@@ -111,24 +112,15 @@ export default function LiveTraderPage() {
   // Which paper account is shown: the main one, or a sub-account per structure.
   const [account, setAccount] = useState('main')
 
-  const load = useCallback(() => {
-    if (document.visibilityState !== 'visible') return
-    api<PaperSummary>('GET', `/api/paper?account=${account}`).then((x) => { setS(x); setError(null) })
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load the paper account.'))
+  const load = useCallback((live: () => boolean = () => true) => {
+    return api<PaperSummary>('GET', `/api/paper?account=${account}`).then((x) => { if (live()) { setS(x); setError(null) } })
+      .catch((e) => live() && setError(errorText(e, 'Could not load the paper account.')))
   }, [account])
 
   // Orders from the ticket always go to the main account; show it after one.
   const placed = (x: PaperSummary, m: string) => { setAccount('main'); setS(x); setMessage(m) }
 
-  useEffect(() => {
-    load()
-    const timer = window.setInterval(load, POLL_MS)
-    document.addEventListener('visibilitychange', load)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', load)
-    }
-  }, [load])
+  usePolling(load, POLL_MS)
 
   function sell(p: PaperPositionView) {
     setSymbol(p.symbol)

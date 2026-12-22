@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 import ReactGridLayout, { useContainerWidth } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
 import { api, type PaperSummary } from '../api'
+import { usePolling } from '../usePolling'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { useMe } from '../auth'
 import ChartPanel from '../market/ChartPanel'
@@ -23,12 +24,7 @@ const PHONE_WIDTH = 700
 
 function OpenTrades() {
   const [s, setS] = useState<PaperSummary | null>(null)
-  useEffect(() => {
-    const load = () => document.visibilityState === 'visible' && api<PaperSummary>('GET', '/api/paper').then(setS).catch(() => undefined)
-    void load()
-    const timer = window.setInterval(load, 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  usePolling(useCallback(() => api<PaperSummary>('GET', '/api/paper').then(setS).catch(() => undefined), []), 15_000)
   if (!s) return <p className="muted">Loading…</p>
   if (!s.positions.length) return <p className="muted">No open paper trades. Place one in <Link to="/live">Live Trader</Link>.</p>
   return (

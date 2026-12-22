@@ -30,7 +30,7 @@ and the ATR target/stop, which the script keeps switched off. The script's 4-hou
 (f_finTF "240") needs 4-hour candles, which the site does not offer yet.
 """
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { api, ApiError, type InviteInfo, type LoginResult } from './api'
+import { api, errorText, type InviteInfo, type LoginResult } from './api'
 import { useAuth } from './auth'
 import { emailProblem, MIN_PASSWORD, newPasswordProblem } from './forms'
 import { Brand, CodeStep } from './LoginPage'
@@ -24,7 +24,7 @@ export default function InvitePage() {
   useEffect(() => {
     api<InviteInfo>('GET', `/api/auth/invite/${encodeURIComponent(token)}`)
       .then(setInfo)
-      .catch((e) => setLinkError(e instanceof ApiError ? e.message : 'This link could not be checked.'))
+      .catch((e) => setLinkError(errorText(e, 'This link could not be checked.')))
   }, [token])
 
   async function finish() {
@@ -52,7 +52,7 @@ export default function InvitePage() {
       if (r.status === 'code_required') setNeedCode(true)
       else await finish()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong.')
+      setError(errorText(err, 'Something went wrong.'))
     } finally {
       setBusy(false)
     }

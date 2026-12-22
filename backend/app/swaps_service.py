@@ -25,9 +25,14 @@ def leg_info(lg: SwapLeg) -> dict:
             "opened_dte": lg.opened_dte, "opened_otm_pct": lg.opened_otm_pct}
 
 
-def candidates(db: Session, user_id: int, pair_id: int) -> list[SwapCandidate]:
-    return list(db.scalars(select(SwapCandidate).where(SwapCandidate.user_id == user_id, SwapCandidate.pair_id == pair_id,
-                                                       SwapCandidate.status == "new").order_by(SwapCandidate.score.desc())))
+def candidates(db: Session, user_id: int, pair_ids: list[int]) -> dict[int, list[SwapCandidate]]:
+    """New candidates of each group, best score first."""
+    out: dict[int, list[SwapCandidate]] = {i: [] for i in pair_ids}
+    if pair_ids:
+        for c in db.scalars(select(SwapCandidate).where(SwapCandidate.user_id == user_id, SwapCandidate.pair_id.in_(pair_ids),
+                                                        SwapCandidate.status == "new").order_by(SwapCandidate.score.desc())):
+            out[c.pair_id].append(c)
+    return out
 
 
 def pairs(db: Session, user_id: int, include_archived: bool = False) -> list[SwapPair]:
@@ -51,9 +56,14 @@ def legs(db: Session, user_id: int, pair_ids: list[int]) -> dict[int, list[SwapL
     return out
 
 
-def events(db: Session, user_id: int, pair_id: int) -> list[SwapEvent]:
-    return list(db.scalars(select(SwapEvent).where(SwapEvent.user_id == user_id, SwapEvent.pair_id == pair_id)
-                           .order_by(SwapEvent.at, SwapEvent.id)))
+def events(db: Session, user_id: int, pair_ids: list[int]) -> dict[int, list[SwapEvent]]:
+    """Every swap and roll of each group, oldest first."""
+    out: dict[int, list[SwapEvent]] = {i: [] for i in pair_ids}
+    if pair_ids:
+        for e in db.scalars(select(SwapEvent).where(SwapEvent.user_id == user_id, SwapEvent.pair_id.in_(pair_ids))
+                            .order_by(SwapEvent.at, SwapEvent.id)):
+            out[e.pair_id].append(e)
+    return out
 
 
 def free_key(used: list[str]) -> str | None:
@@ -271,7 +281,7 @@ def apply_swap(db: Session, p: SwapPair, ls: list[SwapLeg], to_key: str, sell_pr
 
 
 def undo_last(db: Session, p: SwapPair, ls: list[SwapLeg]) -> bool:
-    evs = events(db, p.user_id, p.id)
+    evs = events(db, p.user_id, [p.id])[p.id]
     if not evs:
         return False
     ev = evs[-1]

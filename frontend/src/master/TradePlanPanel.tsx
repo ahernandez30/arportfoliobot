@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError, type AutoPlan, type AutoPreview, type TradeSettings } from '../api'
+import { api, errorText, type AutoPlan, type AutoPreview, type TradeSettings } from '../api'
 import { Field, Segmented, StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
 import { parseNumber } from '../forms'
@@ -75,7 +75,7 @@ export default function TradePlanPanel({ strategy, symbol, timeframe, inputs, pe
       setPreview(await api<AutoPreview>('POST', '/api/auto/preview', { strategy, symbol, timeframe, inputs, trade: s }))
       setPreviewError(null)
     } catch (e) {
-      setPreviewError(e instanceof ApiError ? e.message : 'Could not work out the trade.')
+      setPreviewError(errorText(e, 'Could not work out the trade.'))
     } finally {
       setPreviewing(false)
     }

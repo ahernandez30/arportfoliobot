@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { useCallback, useState } from 'react'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { useMe } from '../auth'
 import { changeClass, formatPct, formatPrice, rowChanges } from './bars'
 import { useFeed, useTicks } from './feed'
@@ -52,25 +53,18 @@ export default function Watchlist({ onPick }: { onPick?: (symbol: string) => voi
   const [error, setError] = useState<string | null>(null)
   const symbolsKey = me.settings.watchlist.symbols.join(',')
 
-  useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      api<{ rows: WatchRow[] }>('GET', '/api/market/watchlist')
+  // A changed list or a reconnect loads again; reference prices change once a day, so refresh now and then anyway.
+  const load = useCallback((live: () => boolean) => {
+    return api<{ rows: WatchRow[] }>('GET', '/api/market/watchlist')
         .then((r) => {
-          if (cancelled) return
+          if (!live()) return
           setRows(r.rows)
           setVersion((v) => v + 1)
           setError(null)
         })
-        .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load the watchlist.'))
-    void load()
-    // Reference prices change once a day; refresh now and then anyway.
-    const timer = window.setInterval(load, 10 * 60 * 1000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [symbolsKey, reconnects])
+        .catch((e) => live() && setError(errorText(e, 'Could not load the watchlist.')))
+  }, [])
+  usePolling(load, 10 * 60 * 1000, `${symbolsKey}|${reconnects}`)
 
   if (error) return <p className="msg msg-warn">{error}</p>
   if (!rows) return <p className="muted">Loading…</p>

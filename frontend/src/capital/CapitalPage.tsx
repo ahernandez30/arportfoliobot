@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError, type CapitalHistory, type CapitalSummary, type ClosedPosition, type OpenPosition, type PositionTrade } from '../api'
+import { api, errorText, type CapitalHistory, type CapitalSummary, type ClosedPosition, type OpenPosition, type PositionTrade } from '../api'
 import { useAction } from '../config/hooks'
 import { StatusLine } from '../config/common'
 import { changeClass, formatPct } from '../market/bars'
@@ -199,7 +199,7 @@ export default function CapitalPage() {
 
   const load = useCallback(() => {
     api<CapitalSummary>('GET', '/api/capital').then((s) => { setSummary(s); setError(null) })
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load your positions.'))
+      .catch((e) => setError(errorText(e, 'Could not load your positions.')))
     api<CapitalHistory>('GET', '/api/capital/history').then(setHistory).catch(() => undefined)
   }, [])
 

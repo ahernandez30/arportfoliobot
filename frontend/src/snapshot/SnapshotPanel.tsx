@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { formatMoney } from '../money'
 import type { HoldingRow } from '../position/types'
 import ChainPicker, { type ChainPick } from '../swaps/ChainPicker'
@@ -70,7 +70,7 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
       setPreview(p)
       setChosen(new Set(p.rows.filter((r) => !r.error).map((r) => r.symbol)))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not take the snapshot.')
+      setError(errorText(e, 'Could not take the snapshot.'))
     } finally {
       setBusy(false)
     }
@@ -86,7 +86,7 @@ export default function SnapshotPanel({ holdings, defaultSymbol, onClose }: { ho
       await api('POST', '/api/snapshots', { ...body(), legs, linked })
       setSaved(`Saved. ${legs.length + 1} contracts, counts frozen at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not save the snapshot.')
+      setError(errorText(e, 'Could not save the snapshot.'))
     } finally {
       setBusy(false)
     }

@@ -151,7 +151,10 @@ async def _quotes(user_id: int, md: MarketData, all_legs: list[SwapLeg]) -> tupl
 
 async def _listing(db: Session, user: User, archived: bool = False) -> dict:
     ps = swaps_service.pairs(db, user.id, include_archived=archived)
-    by_pair = swaps_service.legs(db, user.id, [p.id for p in ps])
+    ids = [p.id for p in ps]
+    by_pair = swaps_service.legs(db, user.id, ids)
+    evs = swaps_service.events(db, user.id, ids)
+    cands = swaps_service.candidates(db, user.id, ids)
     md = _provider(db, user)
     detail = None if md else service.NO_KEY
     oq: dict = {}
@@ -167,8 +170,7 @@ async def _listing(db: Session, user: User, archived: bool = False) -> dict:
     out = []
     for p in ps:
         ls = by_pair[p.id]
-        row = swaps_service.pair_dict(p, ls, swaps_service.events(db, user.id, p.id),
-                                      swaps_service.candidates(db, user.id, p.id))
+        row = swaps_service.pair_dict(p, ls, evs[p.id], cands[p.id])
         row["view"] = swaps.clean(swaps_service.analyse(p, ls, oq, uq, hist, now)) if p.status == "active" else None
         out.append(row)
     return {"as_of": now.isoformat(), "realtime": bool(md and md.realtime), "detail": detail, "pairs": out,
@@ -428,7 +430,7 @@ def group_history(pair_id: int, days: int = Query(30, ge=1, le=400), user: User 
         "marks": [{"time": m.time, "held": m.held, "legs": m.legs} for m in ms],
         "iv": {lg.key: daily(lg.contract) for lg in ls},
         "events": [{"at": e.at.isoformat(), "from_leg": e.from_leg, "to_leg": e.to_leg}
-                   for e in swaps_service.events(db, user.id, p.id)],
+                   for e in swaps_service.events(db, user.id, [p.id])[p.id]],
     })
 
 

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api'
+import { usePolling } from '../usePolling'
 import { StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
 import { disablePush, enablePush, pushState, type PushState } from './push'
@@ -27,11 +28,7 @@ export default function NotificationsPanel() {
     setStatus(await api<Status>('GET', '/api/notifications'))
     setPush(await pushState())
   }, [])
-  useEffect(() => {
-    void load().catch(() => undefined)
-    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void load().catch(() => undefined) }, 30_000)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(useCallback(() => load().catch(() => undefined), [load]), 30_000)
 
   async function togglePush() {
     await action.run(async () => {

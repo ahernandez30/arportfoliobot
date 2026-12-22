@@ -78,7 +78,7 @@ def test_iv_stats():
 def test_backfill_recovers_volatility():
     exp = TODAY + timedelta(days=300)
     days = [TODAY - timedelta(days=d) for d in (5, 4, 3)]
-    spot = {d: 100.0 for d in days}
+    spot = dict.fromkeys(days, 100.0)
     closes = []
     for d in days:
         years = swaps.years_left(exp, datetime.combine(d, swaps.CLOSE, tzinfo=NY))
@@ -361,3 +361,27 @@ def test_days_without_volatility_do_not_count_as_history():
     m = lambda iv: OptionIvMark(user_id=1, contract=A, day=TODAY, iv=iv, source="close")  # noqa: E731
     assert swaps_service.needs_backfill([m(None)] * 12)
     assert not swaps_service.needs_backfill([m(0.4)] * 5)
+
+
+def test_each_group_keeps_its_own_events(market, engine):
+    """Swaps are loaded for every group at once: they never mix, and more groups cost no more queries."""
+    from sqlalchemy import event
+    c = _signed()
+    one = _new(c).json()["pairs"][0]["id"]
+    seen = []
+    count = lambda *a: seen.append(a[2])  # noqa: E731
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        c.get("/api/swaps")
+        for_one = len(seen)
+        event.remove(engine, "before_cursor_execute", count)
+        ids = {p["id"] for p in _new(c).json()["pairs"]}
+        two = (ids - {one}).pop()
+        c.post(f"/api/swaps/{two}/swap", json={"to_leg": "b"})
+        event.listen(engine, "before_cursor_execute", count)
+        seen.clear()
+        pairs = {p["id"]: p for p in c.get("/api/swaps").json()["pairs"]}
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert for_one and len(seen) == for_one
+    assert pairs[one]["events"] == [] and len(pairs[two]["events"]) == 1

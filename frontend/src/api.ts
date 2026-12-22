@@ -8,6 +8,11 @@ export class ApiError extends Error {
   }
 }
 
+/** What to show for a failed request: the server's own message, or `fallback` for anything unexpected. */
+export function errorText(e: unknown, fallback: string): string {
+  return e instanceof ApiError ? e.message : fallback
+}
+
 export function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail
   if (typeof detail === 'string' && detail) return detail

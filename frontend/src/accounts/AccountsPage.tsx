@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type ClosedTrade, type Flow, type TradeListing } from '../api'
+import { api, errorText, type ClosedTrade, type Flow, type TradeListing } from '../api'
 import { useMe } from '../auth'
 import FlowsPanel from '../capital/FlowsPanel'
 import '../capital/capital.css'
@@ -104,7 +104,7 @@ export default function AccountsPage() {
 
   const load = useCallback(() => {
     api<TradeListing>('GET', `/api/trades?${query}`).then((d) => { setData(d); setError(null) })
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load trades.'))
+      .catch((e) => setError(errorText(e, 'Could not load trades.')))
     api<Flow[]>('GET', '/api/flows?account=short_term').then(setFlows).catch(() => undefined)
   }, [query])
 

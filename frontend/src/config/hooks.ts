@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, ApiError, type Me, type Settings } from '../api'
+import { api, errorText, type Me, type Settings } from '../api'
 import { useAuth } from '../auth'
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] }
@@ -28,7 +28,7 @@ export function useAction() {
       if (okText) setStatus({ kind: 'ok', text: okText })
       return true
     } catch (e) {
-      setStatus({ kind: 'error', text: e instanceof ApiError ? e.message : 'Something went wrong.' })
+      setStatus({ kind: 'error', text: errorText(e, 'Something went wrong.') })
       return false
     } finally {
       setBusy(false)

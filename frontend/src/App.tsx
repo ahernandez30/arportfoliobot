@@ -1,13 +1,13 @@
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AuthProvider, useAuth } from './auth'
-import ConfigPage from './config/ConfigPage'
-import InvitePage from './InvitePage'
 import LoginPage from './LoginPage'
 import { FeedProvider } from './market/feed'
 import Shell from './Shell'
 
-// Charts and the dashboard grid are large; load them only once signed in.
+// Every page loads its own code only when opened, so the first screen stays small.
+const ConfigPage = lazy(() => import('./config/ConfigPage'))
+const InvitePage = lazy(() => import('./InvitePage'))
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 const ChartsPage = lazy(() => import('./market/ChartsPage'))
 const CapitalPage = lazy(() => import('./capital/CapitalPage'))
@@ -39,7 +39,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/invite/:token" element={<InvitePage />} />
+          <Route path="/invite/:token" element={<Suspense fallback={<div className="boot" aria-busy="true" />}><InvitePage /></Suspense>} />
           <Route element={<SignedIn />}>
             <Route index element={<DashboardPage />} />
             <Route path="capital" element={<CapitalPage />} />

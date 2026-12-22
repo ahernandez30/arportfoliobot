@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { useCallback, useState } from 'react'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { useMe } from '../auth'
 import { alerting } from './logic'
 import NewPairForm from './NewPairForm'
@@ -20,25 +21,22 @@ export default function SwapsPage() {
   const [archived, setArchived] = useState(false)
   const [checks, setChecks] = useState<Record<number, GroupRow>>({})
 
-  const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
+  const load = useCallback(async (live: () => boolean) => {
     try {
-      setData(await api<Listing>('GET', `/api/swaps${archived ? '?archived=true' : ''}`))
+      const d = await api<Listing>('GET', `/api/swaps${archived ? '?archived=true' : ''}`)
+      if (!live()) return
+      setData(d)
       setError(null)
       // The same switch checks the Decision tab uses, so both pages agree.
-      api<{ groups: GroupRow[] }>('GET', '/api/decision')
-        .then((d) => setChecks(Object.fromEntries(d.groups.map((g) => [g.id, g]))))
+      await api<{ groups: GroupRow[] }>('GET', '/api/decision')
+        .then((r) => { if (live()) setChecks(Object.fromEntries(r.groups.map((g) => [g.id, g]))) })
         .catch(() => {})
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load the swaps.')
+      if (live()) setError(errorText(e, 'Could not load the swaps.'))
     }
   }, [archived])
 
-  useEffect(() => {
-    void load()
-    const timer = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [load])
+  usePolling(load, REFRESH_MS)
 
   const pairs = data?.pairs ?? []
   // Ready means every switch check passed (same as the Decision tab); the edge alone is not enough.

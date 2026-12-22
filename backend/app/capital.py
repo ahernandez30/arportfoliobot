@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app import ledger
-from app.ledger import ZERO, Fill, Holding, Valued
+from app.ledger import Fill, Holding, Valued
 from app.marketdata.bars import NY
 from app.marketdata.base import MarketData, MarketDataError, Quote
 from app.models import CapitalFlow, CapitalSnapshot, LongTermPosition, LongTermTrade

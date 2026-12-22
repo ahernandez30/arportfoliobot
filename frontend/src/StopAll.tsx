@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api } from './api'
+import { usePolling } from './usePolling'
 import './StopAll.css'
 
 type Status = { halted: boolean; changed_at: string | null }
@@ -10,14 +11,9 @@ export default function StopAll() {
   const [s, setS] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => {
-    if (document.visibilityState !== 'visible') return
-    api<Status>('GET', '/api/trading/status').then(setS).catch(() => {})
+    return api<Status>('GET', '/api/trading/status').then(setS).catch(() => {})
   }, [])
-  useEffect(() => {
-    load()
-    const t = window.setInterval(load, 30_000)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, 30_000)
 
   const flip = async () => {
     if (!s) return

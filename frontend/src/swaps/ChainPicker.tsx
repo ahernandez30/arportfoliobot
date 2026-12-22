@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { SYMBOL_RE } from '../forms'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { formatDay, isoDay } from '../money'
@@ -35,7 +35,7 @@ export default function ChainPicker({ defaultSymbol, value, onPick }: { defaultS
         setExpiration((cur) => (cur && r.expirations.includes(cur) ? cur : r.expirations[0] ?? null))
         if (!r.expirations.length) setError(`No listed options for ${symbol}.`)
       })
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load expirations.'))
+      .catch((e) => !cancelled && setError(errorText(e, 'Could not load expirations.')))
     return () => { cancelled = true }
   }, [symbol])
 
@@ -45,7 +45,7 @@ export default function ChainPicker({ defaultSymbol, value, onPick }: { defaultS
     const q = new URLSearchParams({ symbol, option_type: type, expiration, min_otm: '-50', max_otm: '300' })
     api<Candidates>('GET', `/api/swaps/candidates?${q}`)
       .then((c) => { if (!cancelled) { setChain(c); setError(c.rows.length ? null : 'No strikes listed for this expiration.') } })
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load the chain.'))
+      .catch((e) => !cancelled && setError(errorText(e, 'Could not load the chain.')))
     return () => { cancelled = true }
   }, [symbol, type, expiration])
 

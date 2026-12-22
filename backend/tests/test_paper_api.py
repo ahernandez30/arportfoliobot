@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import paper, paper_worker, routes_market, routes_paper
@@ -13,7 +12,7 @@ from app.broker.paper import PaperBroker
 from app.marketdata import service
 from app.marketdata.bars import NY
 from app.marketdata.base import Quote
-from app.models import PaperEvent, PaperOrder
+from app.models import PaperOrder
 from app.paper import PaperError
 from app.paper_rules import Book
 from tests.conftest import make_user, signed_in

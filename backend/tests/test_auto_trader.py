@@ -368,7 +368,7 @@ def test_signal_list_and_status_are_private(md, rafa, db, engine):
     other = signed_in("other@example.com")
     assert other.get("/api/auto/trades").json() == []
     assert other.get("/api/auto/status").json()["runs"] == []
-    assert other.get(f"/api/paper?account=credit_spread").json()["positions"] == []
+    assert other.get("/api/paper?account=credit_spread").json()["positions"] == []
 
 
 def test_spread_settles_at_expiration_if_still_open(md, rafa, db, engine):

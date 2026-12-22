@@ -25,7 +25,7 @@ export function formatQuoted(value: number | null | undefined): string {
 }
 
 /** Shares covered by one unit: an option contract is 100 shares. */
-export function multiplier(kind: 'option' | 'stock'): number {
+function multiplier(kind: 'option' | 'stock'): number {
   return kind === 'option' ? 100 : 1
 }
 

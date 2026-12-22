@@ -103,15 +103,6 @@ def rename_cash(db: Session, user_id: int, old_name: str, new_name: str) -> None
         _touch(h)
 
 
-def check_before_swap(db: Session, p: SwapPair, sold_leg: SwapLeg) -> None:
-    """Fails early, before anything is recorded, when My Position can't carry the swap."""
-    h = _option_line(db, p.user_id, sold_leg)
-    held = Decimal(h.quantity) if h else Decimal(0)
-    if held < p.held_qty:
-        raise SyncError(f"My Position holds {held:.0f} of {_label(sold_leg)}, not {p.held_qty}. Fix My Position, or turn "
-                        "off “Keep My Position in step” for this group.")
-
-
 def apply(db: Session, p: SwapPair, ev: SwapEvent, sold_leg: SwapLeg, bought_leg: SwapLeg) -> None:
     ev.sold_cost = _remove_option(db, p.user_id, sold_leg, int(ev.sold_qty))
     _add_option(db, p.user_id, bought_leg, int(ev.bought_qty), Decimal(ev.bought_price))
@@ -127,14 +118,6 @@ def undo(db: Session, p: SwapPair, ev: SwapEvent, sold_leg: SwapLeg | None, boug
     _remove_option(db, p.user_id, bought_leg, int(ev.bought_qty))
     _add_option(db, p.user_id, sold_leg, int(ev.sold_qty), Decimal(ev.sold_cost) if ev.sold_cost is not None else None)
     _move_cash(db, p.user_id, cash_label(p.name), -Decimal(ev.cash_change))
-
-
-def holds(db: Session, user_id: int, underlying: str, option_type: str, strike: Decimal, expiration: date) -> Decimal:
-    """How many of a contract My Position holds."""
-    h = db.scalar(select(Holding).where(
-        Holding.user_id == user_id, Holding.kind == "option", Holding.symbol == underlying,
-        Holding.option_type == option_type, Holding.strike == strike, Holding.expiration == expiration))
-    return Decimal(h.quantity) if h else Decimal(0)
 
 
 def _contract(underlying: str, option_type: str, strike, expiration) -> SimpleNamespace:

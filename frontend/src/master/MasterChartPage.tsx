@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { api, ApiError, type AutoTrade } from '../api'
+import { api, errorText, type AutoTrade } from '../api'
 import { useMe } from '../auth'
 import { StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
@@ -84,7 +84,7 @@ export default function MasterChartPage() {
         setSymbolText(st.symbol)
         return api<Preset[]>('GET', `/api/strategy/presets?strategy=${d.id}`).then(setPresets)
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load Master Chart.'))
+      .catch((e) => setError(errorText(e, 'Could not load Master Chart.')))
   }, [])
 
   // Run the strategy whenever something changes (a short pause lets typing finish), and again
@@ -99,7 +99,7 @@ export default function MasterChartPage() {
       setShownFor({ symbol: st.symbol, timeframe: st.timeframe })
       setError(null)
     } catch (e) {
-      if (id === runId.current) setError(e instanceof ApiError ? e.message : 'Could not run the strategy.')
+      if (id === runId.current) setError(errorText(e, 'Could not run the strategy.'))
     } finally {
       if (id === runId.current) setRunning(false)
     }
@@ -178,7 +178,7 @@ export default function MasterChartPage() {
       const r = await api<RunResult>('POST', '/api/strategy/run', { ...state, luck: true })
       if (r.luck) setLuckRun({ key, luck: r.luck, cs: r.credit_spreads ?? null })
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not run the luck test.')
+      setError(errorText(e, 'Could not run the luck test.'))
     }
   }
 

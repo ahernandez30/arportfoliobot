@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { SYMBOL_RE } from '../forms'
 import { changeClass, formatPct, formatPrice } from '../market/bars'
 import { formatDay } from '../money'
@@ -53,7 +53,7 @@ export default function LegPicker({ title, hint, value, onPick, defaultSymbol }:
       setData(r)
       if (!r.rows.length) setError('No contracts match. Widen the days or the out-of-the-money range.')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not load contracts.')
+      setError(errorText(err, 'Could not load contracts.'))
     } finally {
       setBusy(false)
     }

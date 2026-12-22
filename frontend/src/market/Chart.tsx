@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CandlestickSeries,
   ColorType,
@@ -16,7 +16,8 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { useMe } from '../auth'
 import { applyTick, INTRADAY, type Bar, type Timeframe } from './bars'
 import { useFeed, useTicks } from './feed'
@@ -152,29 +153,21 @@ export default function Chart({ symbol, timeframe, data, overlays }: { symbol: s
     show(data, `${symbol}|${timeframe}`)
   }, [data, symbol, timeframe])
 
-  useEffect(() => {
+  const load = useCallback(async (live: () => boolean) => {
     if (external) return
-    let cancelled = false
     const key = `${symbol}|${timeframe}`
-    async function load() {
-      try {
-        const r = await api<CandlesResponse>('GET', `/api/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${timeframe}`)
-        if (cancelled) return
-        show(r.bars, key)
-        setError(r.bars.length ? null : `No ${timeframe} candles for ${symbol}.`)
-      } catch (e) {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : 'Could not load the chart.')
-      } finally {
-        if (!cancelled) setLoadedKey(key)
-      }
+    try {
+      const r = await api<CandlesResponse>('GET', `/api/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${timeframe}`)
+      if (!live()) return
+      show(r.bars, key)
+      setError(r.bars.length ? null : `No ${timeframe} candles for ${symbol}.`)
+    } catch (e) {
+      if (live()) setError(errorText(e, 'Could not load the chart.'))
+    } finally {
+      if (live()) setLoadedKey(key)
     }
-    void load()
-    const timer = window.setInterval(load, RELOAD_MS)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [symbol, timeframe, reconnects, external])
+  }, [symbol, timeframe, external])
+  usePolling(load, RELOAD_MS, reconnects)
 
   // Markers, the extra line and price lines.
   useEffect(() => {

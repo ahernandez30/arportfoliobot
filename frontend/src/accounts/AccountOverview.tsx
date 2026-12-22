@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
+import { usePolling } from '../usePolling'
 import { changeClass, formatPct } from '../market/bars'
 import { formatMoney } from '../money'
 import CapitalChart from './CapitalChart'
@@ -49,19 +50,14 @@ export default function AccountOverview() {
   const [d, setD] = useState<Overview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => {
-    if (document.visibilityState !== 'visible') return
     try {
       setD(await api<Overview>('GET', '/api/account/overview'))
       setError(null)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load the account.')
+      setError(errorText(e, 'Could not load the account.'))
     }
   }, [])
-  useEffect(() => {
-    void load()
-    const t = window.setInterval(() => void load(), 60_000)
-    return () => window.clearInterval(t)
-  }, [load])
+  usePolling(load, 60_000)
 
   if (error) return <p className="msg msg-error">{error}</p>
   if (!d) return <p className="muted">Loading the account…</p>

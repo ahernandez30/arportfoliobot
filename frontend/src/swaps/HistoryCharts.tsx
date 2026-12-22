@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ColorType, createChart, LineSeries, type IChartApi, type UTCTimestamp } from 'lightweight-charts'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { useMe } from '../auth'
 import { formatMoney } from '../money'
 import ContractChart from './ContractChart'
@@ -38,7 +38,7 @@ export default function HistoryCharts({ pair }: { pair: Pair }) {
     let cancelled = false
     api<History>('GET', `/api/swaps/${pair.id}/history?days=${days}`)
       .then((h) => !cancelled && setData(h))
-      .catch((e) => !cancelled && setError(e instanceof ApiError ? e.message : 'Could not load the history.'))
+      .catch((e) => !cancelled && setError(errorText(e, 'Could not load the history.')))
     return () => { cancelled = true }
   }, [pair.id, days, pair.swaps])
 

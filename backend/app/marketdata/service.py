@@ -179,11 +179,11 @@ async def watchlist(cache: TTLCache, user_id: int, md: MarketData, symbols: list
 
     async def refs_for(s: str) -> dict:
         if s not in quotes:
-            return {p: None for p in PERIODS}
+            return dict.fromkeys(PERIODS)
         try:
             return await reference_closes(cache, user_id, md, s, today)
         except MarketDataError:
-            return {p: None for p in PERIODS}
+            return dict.fromkeys(PERIODS)
 
     all_refs = await asyncio.gather(*(refs_for(s) for s in symbols))
     return [watchlist_row(s, quotes.get(s), r) for s, r in zip(symbols, all_refs)]
@@ -239,11 +239,11 @@ async def contract_watchlist(cache: TTLCache, user_id: int, md: MarketData, cont
 
     async def refs_for(c: str) -> dict:
         if c not in quotes:
-            return {p: None for p in CONTRACT_PERIODS}
+            return dict.fromkeys(CONTRACT_PERIODS)
         try:
             return await contract_refs(cache, user_id, md, c, today)
         except MarketDataError:
-            return {p: None for p in CONTRACT_PERIODS}
+            return dict.fromkeys(CONTRACT_PERIODS)
 
     all_refs = await asyncio.gather(*(refs_for(c) for c in contracts))
     rows = []

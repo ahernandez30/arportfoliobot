@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, ApiError } from '../api'
+import { api, errorText } from '../api'
 import { useMe } from '../auth'
 import { Field, StatusLine } from '../config/common'
 import { useAction } from '../config/hooks'
@@ -125,7 +125,7 @@ export default function ParityPanel({ strategy }: { strategy: string }) {
     try {
       setCurrent(await api<ParityCheck>('GET', `/api/strategy/parity/${id}`))
     } catch (e) {
-      action.setStatus({ kind: 'error', text: e instanceof ApiError ? e.message : 'Could not open it.' })
+      action.setStatus({ kind: 'error', text: errorText(e, 'Could not open it.') })
     }
   }
 

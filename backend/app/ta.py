@@ -11,7 +11,9 @@ The score adds five parts, each with a plain reason:
 A stock far above its 20-day average (over 2.5 ATRs) loses 10 points for being stretched.
 Good is 65 and up, Medium 40–64, Bad under 40.
 """
+from copy import deepcopy
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.marketdata.base import Bar
 
@@ -202,7 +204,15 @@ def label_for(score: int) -> str:
 
 
 def analyze(bars: list[Bar], with_prev: bool = True) -> dict:
-    """Everything the tab shows for one stock. Needs about 200 daily bars for the full score."""
+    """Everything the tab shows for one stock. Needs about 200 daily bars for the full score.
+
+    The same candles always give the same answer, so recent answers are remembered: the pages and the
+    worker ask again every few seconds. Each caller gets its own copy."""
+    return deepcopy(_analyze(tuple(bars), with_prev))
+
+
+@lru_cache(maxsize=256)
+def _analyze(bars: tuple[Bar, ...], with_prev: bool) -> dict:
     if len(bars) < 60:
         return {"enough": False, "message": "Not enough daily history to analyze (needs about 60 days)."}
     closes = [b.close for b in bars]
@@ -337,7 +347,7 @@ def analyze(bars: list[Bar], with_prev: bool = True) -> dict:
         reason = f"Stretched {((last - s20[-1]) / a_now):.1f} ATR above the 20-day average. " + reason
 
     # Yesterday's label, so the page can say when it just changed.
-    prev = analyze(bars[:-1], with_prev=False).get("label") if with_prev and len(bars) > 61 else None
+    prev = _analyze(bars[:-1], False).get("label") if with_prev and len(bars) > 61 else None
     return {
         "enough": True, "score": score, "label": label, "reason": reason, "parts": parts, "stretched": stretched,
         "prev_label": prev,
