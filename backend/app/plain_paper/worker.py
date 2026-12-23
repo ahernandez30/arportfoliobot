@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app import notify
 from app.marketdata.bars import NY, date_to_epoch
 from app.marketdata.base import Bar, MarketDataError
+from app.marketdata.calendar import session_close_minute
 from app.marketdata.service import ProviderCache
 from app.models import PlainPaperDay, PlainPaperInput, PlainPaperRun, User
 from app.plain_paper import feed, ledger, lock, rules as R
@@ -152,6 +153,17 @@ def compare(g: dict, f: str, d: date) -> tuple[float, bool]:
     return gap, False
 
 
+def closed_that_day(g: dict, d: date) -> bool:
+    """A one-off market closure: neither source has any fund that day, yet both have a later one. One source alone is not
+    enough: on 23 Dec 2026 Yahoo showed 22 Dec, a normal trading day, as blank for every fund."""
+    return all(not any(d in g[key][f] for f in R.FUNDS) and any(max(g[key][f], default=d) > d for f in R.FUNDS) for key in ("real", "second"))
+
+
+def closed_at(d: date) -> datetime:
+    m = session_close_minute(d)
+    return datetime.combine(d, time(m // 60, m % 60), tzinfo=NY)
+
+
 def one_day(g: dict, d: date, rate_before: tuple[float, str] | None) -> dict:
     x = {"close": {}, "second": {}, "div": {}, "split": {}, "bars": {}, "source": "Yahoo, checked against Tradier"}
     for f in R.FUNDS:
@@ -219,7 +231,7 @@ def _pick(t: dict, year: int) -> dict:
     return R.pick_setting(R.Table(close, t["raw"]["tbill"], pd.DataFrame(t["score"], index=t["days"], columns=list(R.DIP))), year)
 
 
-async def store_day(db: Session, run: PlainPaperRun, inputs: list, d: date, x: dict, volumes: dict) -> PlainPaperDay | None:
+async def store_day(db: Session, run: PlainPaperRun, inputs: list, d: date, x: dict, volumes: dict, now: datetime) -> PlainPaperDay | None:
     """Adds one day. Days before the start day only extend the price table."""
     inputs.append((d, x))
     try:
@@ -235,13 +247,16 @@ async def store_day(db: Session, run: PlainPaperRun, inputs: list, d: date, x: d
         db.flush()
         if run.start_day is None or d < run.start_day:
             return None
-        rows, decision = await asyncio.to_thread(_compute, t, {int(y): v for y, v in run.picks.items()}, run.start_day.isoformat())
         old = list(db.scalars(select(PlainPaperDay).order_by(PlainPaperDay.day)))
+        # The first fill must be at a close that came after its decision was written down; until then, only decide again.
+        if old and not any(o.paper for o in old) and old[-1].recorded_at >= closed_at(d):
+            run.start_day = d
+        rows, decision = await asyncio.to_thread(_compute, t, {int(y): v for y, v in run.picks.items()}, run.start_day.isoformat())
         if [o.paper for o in old if o.paper] != rows[:-1]:
             raise Wait("An earlier day no longer recomputes to what was stored. Nothing was changed; this needs a look.")
         paper = rows[-1] if rows else None
         prev = old[-1].hash if old else run.config_hash
-        row = PlainPaperDay(day=d, paper=paper, decision=decision, prev_hash=prev, hash=digest(prev, day_body(d, x, paper, decision)))
+        row = PlainPaperDay(day=d, paper=paper, decision=decision, prev_hash=prev, hash=digest(prev, day_body(d, x, paper, decision)), recorded_at=now)
         db.add(row)
         db.flush()
         return row
@@ -272,8 +287,7 @@ async def evening(db: Session, md, http, now: datetime) -> list[str]:
     g = await gather(md, http, first, todo[-1])
     if not inputs:
         run.checks = {**run.checks, "price_overlap": overlap(g)}
-    # A one-off closure: no fund traded that day, but they all have a later one.
-    todo = [d for d in todo if any(d in g["real"][f] for f in R.FUNDS) or not any(max(g["real"][f], default=d) > d for f in R.FUNDS)]
+    todo = [d for d in todo if not closed_that_day(g, d)]
     volumes = {f: {k: b.volume for k, b in g["second"][f].items()} for f in R.DIP}
     if run.start_day is None:
         for d in todo:                    # every catch-up day must be complete before the start is fixed
@@ -282,7 +296,7 @@ async def evening(db: Session, md, http, now: datetime) -> list[str]:
     done = []
     for d in todo:
         rate = (inputs[-1][1]["tbill"], inputs[-1][1]["tbill_day"]) if inputs else None
-        row = await store_day(db, run, inputs, d, one_day(g, d, rate), volumes)
+        row = await store_day(db, run, inputs, d, one_day(g, d, rate), volumes, now)
         run.status, run.detail, run.said = "running", "", ""
         done.append(d.isoformat())
         drop = row.paper["drawdown"] if row and row.paper else 0
@@ -325,13 +339,17 @@ async def run_once(engine: Engine, providers: ProviderCache, http, now: datetime
             db.rollback()
             run = db.get(PlainPaperRun, 1)
             if run is not None and run.status != "stopped":
-                text, fresh = str(exc), run.said != str(exc)[:200]
-                if fresh:
+                text = str(exc)
+                if run.detail != text:
                     log.info("plain paper is waiting: %s", text)
-                run.status, run.detail, run.said, run.checked_at = "waiting", text, text[:200], now
+                # A price that is only late is normal in the evening; by the next day, or for any other reason, it is worth a message, once.
+                late = "yet" in text or "15 minutes" in text
+                tell = run.said != text[:200] and (not late or now.time() < READY)
+                run.status, run.detail, run.checked_at = "waiting", text, now
+                if tell:
+                    run.said = text[:200]
                 db.commit()
-                # A price that is only late is normal in the evening; everything else is worth a message, once.
-                if fresh and "yet" not in text and "15 minutes" not in text:
+                if tell:
                     await announce(db, uid, "Paper strategy is waiting", text)
             return []
 

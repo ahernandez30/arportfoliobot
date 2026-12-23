@@ -34,6 +34,7 @@ class World:
                 p = round(p * float(np.exp(rng.normal(0, .012))), 2)
                 self.close[f][d] = p
         self.lowered = {}  # (fund, day) -> Tradier's wrong close, for its next-day-dividend quirk
+        self.blank = set()     # days Yahoo shows as blank for every fund
         self.last, self.yahoo_up, self.wrong, self.div, self.split = NEW[0], True, {}, {}, {}
 
     def tradier(self, f):
@@ -58,7 +59,7 @@ class World:
         ev = {"dividends": {str(ts(d)): {"date": ts(d), "amount": a} for (g, d), a in self.div.items() if g == f and d <= self.last},
               "splits": {str(ts(d)): {"date": ts(d), "numerator": a, "denominator": 1} for (g, d), a in self.split.items() if g == f and d <= self.last}}
         return httpx.Response(200, json={"chart": {"result": [{"timestamp": [ts(d) for d in days], "events": ev, "indicators": {
-            "quote": [{k: [self.wrong.get((f, d), self.close[f][d]) * m for d in days] for k, m in (("open", 1), ("high", 1.005), ("low", .995), ("close", 1))}]}}]}})
+            "quote": [{k: [None if d in self.blank else self.wrong.get((f, d), self.close[f][d]) * m for d in days] for k, m in (("open", 1), ("high", 1.005), ("low", .995), ("close", 1))}]}}]}})
 
 
 class Providers:
@@ -183,6 +184,46 @@ def test_does_not_start_if_the_two_sources_disagree(engine, admin):
     w = World()
     w.lowered[("XLU", OLD[-20])] = w.close["XLU"][OLD[-20]] * .99
     assert evening(engine, w, NEW[0]) == [] and "Yahoo and Tradier disagree on XLU" in stored(engine)[0].detail
+
+
+def test_a_blank_yahoo_day_is_not_a_holiday(engine, admin):
+    """23 Dec 2026, live: Yahoo showed the day before as blank for every fund. It must be waited for, never skipped."""
+    w = World()
+    evening(engine, w, NEW[0])
+    w.blank.add(NEW[1])
+    assert evening(engine, w, NEW[2]) == []
+    run, days = stored(engine)
+    assert run.status == "waiting" and str(NEW[1]) in run.detail and len(days) == 1
+    evening(engine, w, NEW[3], 10)                                # still missing the next morning: say so
+    with Session(engine) as db:
+        assert len(list(db.scalars(select(Notification)))) == 1
+    w.blank.clear()
+    assert evening(engine, w, NEW[2]) == ["2026-12-15", "2026-12-16"]
+
+
+def test_a_day_neither_source_has_was_a_closure(engine, admin):
+    w = World()
+    evening(engine, w, NEW[0])
+    for f in R.FUNDS:
+        del w.close[f][NEW[1]]
+    assert evening(engine, w, NEW[2]) == ["2026-12-16"]
+
+
+def test_first_fill_is_never_backdated(engine, admin):
+    """The account starts mid-day with one day missing. That day's close is already history, so it only decides again."""
+    w = World()
+    w.blank.add(NEW[1])
+    w.last = NEW[1]
+    assert evening(engine, w, NEW[0], 17) == ["2026-12-14"]
+    with engine.begin() as c:                                     # as if that decision had only been written on the morning of NEW[2]
+        c.execute(text("UPDATE plain_paper_days SET recorded_at = '2026-12-16 17:02+00'"))
+    w.blank.clear()
+    assert evening(engine, w, NEW[2], 13) == ["2026-12-15"]       # before the close of NEW[2]
+    run, days = stored(engine)
+    assert run.start_day == NEW[1] and [d.paper for d in days] == [None, None]
+    assert evening(engine, w, NEW[2]) == ["2026-12-16"]
+    p = stored(engine)[1][2].paper
+    assert p["day"] == "2026-12-16" and p["orders"] and all(o["fill"] == w.close[o["fund"]][NEW[2]] for o in p["orders"])
 
 
 def test_waits_when_sources_disagree_and_says_so_once(engine, admin):
