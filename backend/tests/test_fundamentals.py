@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import fundamentals_worker
+from app import routes_fundamentals
 from app.fundamentals import collect, summarize
 from app.marketdata.bars import NY
 from app.models import FundamentalItem, FundamentalsConfig, User
@@ -75,6 +76,16 @@ def claude_handler(calls: list):
             items.append(row)
         return httpx.Response(200, json={"content": [{"type": "text", "text": "Here you go:\n" + json.dumps({"items": items})}]})
     return handle
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    """The page's "last 7 days" is judged at NOW, so these tests do not expire with the calendar."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+    monkeypatch.setattr(routes_fundamentals, "datetime", Clock)
 
 
 def _setup(c, claude=True):

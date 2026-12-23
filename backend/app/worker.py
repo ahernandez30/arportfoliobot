@@ -5,6 +5,7 @@ Stage 3: end-of-day long-term capital snapshots (app.snapshots).
 Stage 4: the paper trading engine (app.paper_worker).
 Stage 6: automatic paper trading from strategy signals (app.auto_trader).
 Backtest plan: downloads of real option prices the user agreed to (app.data_jobs).
+Paper strategy: the frozen plain candidate, once an evening (app.plain_paper.worker).
 Swaps: few-minute marks and daily volatility for option pairs (app.swaps_worker).
 """
 import asyncio
@@ -17,6 +18,7 @@ from app.config import get_settings
 from app.db import get_engine, record_heartbeat
 from app.feed import FeedManager
 from app.health import WORKER_NAME
+from app.plain_paper import worker as plain_worker
 
 log = logging.getLogger("arpb.worker")
 # Signal trading from Master Chart (auto_trader) is off since Rafa hid Master Chart and Backtest
@@ -53,6 +55,7 @@ async def run_async(stop: asyncio.Event, *, feeds: bool = True) -> None:
         tasks.append(asyncio.create_task(leaps_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(iv_hawk_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(position_history.run(get_engine(), stop)))
+        tasks.append(asyncio.create_task(plain_worker.run(get_engine(), stop)))
     await asyncio.gather(*tasks)
     log.info("worker stopped")
 

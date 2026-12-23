@@ -1145,3 +1145,45 @@ class HawkContract(Base):
     added: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     alert_state: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PlainPaperRun(Base):
+    """The one paper account of the frozen plain candidate. `config_hash` is the fingerprint of the rules it started with."""
+
+    __tablename__ = "plain_paper_run"
+    __table_args__ = (CheckConstraint("id = 1", name="plain_paper_run_only_one"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    version: Mapped[str] = mapped_column(String(32))
+    config_hash: Mapped[str] = mapped_column(String(64))
+    start_day: Mapped[date | None] = mapped_column(Date)  # the first decision; the first trades are at the next close
+    status: Mapped[str] = mapped_column(String(16), default="starting")  # starting, running, waiting, stopped
+    detail: Mapped[str] = mapped_column(Text, default="")
+    said: Mapped[str] = mapped_column(String(200), default="")  # the last problem announced
+    picks: Mapped[dict] = mapped_column(JSONB)  # year -> rotation setting
+    checks: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlainPaperInput(Base):
+    """Every price, dividend and rate the paper account used for one day, as received."""
+
+    __tablename__ = "plain_paper_inputs"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    data: Mapped[dict] = mapped_column(JSONB)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PlainPaperDay(Base):
+    """One finished day: what the paper account did (none on the start day) and what it decided. Never updated."""
+
+    __tablename__ = "plain_paper_days"
+
+    day: Mapped[date] = mapped_column(ForeignKey("plain_paper_inputs.day"), primary_key=True)
+    paper: Mapped[dict | None] = mapped_column(JSONB)
+    decision: Mapped[dict] = mapped_column(JSONB)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

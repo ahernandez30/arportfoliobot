@@ -1,0 +1,10 @@
+.plain-intro { margin: 0 0 12px; max-width: 900px; }
+.plain-page .panel { margin-top: 16px; }
+.plain-page .panel h2 { margin: 0 0 8px; }
+.plain-status { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; }
+.plain-running { color: var(--gain); border-color: var(--gain); }
+.plain-stopped { color: var(--loss); border-color: var(--loss); }
+.plain-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.plain-files { display: flex; flex-wrap: wrap; gap: 8px; }
+.plain-hash { margin: 10px 0 0; overflow-wrap: anywhere; }
+.plain-scroll { max-height: 420px; overflow: auto; }
