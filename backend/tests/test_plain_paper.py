@@ -33,12 +33,21 @@ class World:
             for d in NEW:
                 p = round(p * float(np.exp(rng.normal(0, .012))), 2)
                 self.close[f][d] = p
+        self.built_in = False  # True: Tradier lowers past closes by later dividends, the way the live server does
         self.last, self.yahoo_up, self.wrong, self.div, self.split = NEW[0], True, {}, {}, {}
+
+    def tradier(self, f):
+        days, out, m = [d for d in self.close[f] if d <= self.last], {}, 1.0
+        for i in range(len(days) - 1, -1, -1):
+            if self.built_in and i + 1 < len(days):
+                m *= 1 - self.div.get((f, days[i + 1]), 0) / self.close[f][days[i]]
+            out[days[i]] = round(self.close[f][days[i]] * m, 2) if self.built_in else self.close[f][days[i]]
+        return dict(sorted(out.items()))
 
     def md(self):
         bars = {}
         for f in R.FUNDS:
-            rows = [Bar(date_to_epoch(d), c, c * 1.005, c * .995, c, 1e6 + 1000 * i) for i, (d, c) in enumerate(self.close[f].items()) if d <= self.last]
+            rows = [Bar(date_to_epoch(d), c, c * 1.005, c * .995, c, 1e6 + 1000 * i) for i, (d, c) in enumerate(self.tradier(f).items())]
             bars[(f, "1D")] = rows
         return FakeMarketData(bars=bars)
 
@@ -160,6 +169,33 @@ def test_dividend_and_split_are_cash_and_shares_not_a_loss(engine, admin):
     evening(engine, w, NEW[3])
     p = stored(engine)[1][3].paper
     assert next(h["shares"] for h in p["holdings"] if h["fund"] == k) == 2 * n and abs(p["gap"]) < 2e-5
+
+
+def test_tradier_history_with_dividends_built_in(engine, admin):
+    """What the live server found on 23 Dec 2026: Tradier's past closes are lowered by later dividends."""
+    plain, live = World(), World()
+    live.built_in = True
+    for w in (plain, live):     # a real dividend in the overlap: the tested file already includes it, so today's closes must not
+        d = OLD[-40]
+        for x in [k for k in w.close["XLU"] if k < d]:
+            w.close["XLU"][x] /= 1 - .3 / (w.close["XLU"][OLD[-41]] + .3)
+        w.div[("XLU", d)] = .3
+        for f in ("XLU", "SPY", "TLT"):
+            w.div[(f, NEW[2])] = round(w.close[f][NEW[1]] * .007, 3)
+    got = []
+    for w in (plain, live):
+        evening(engine, w, NEW[4])   # the first run comes after the dividend, so NEW[0] and NEW[1] are past days
+        evening(engine, w, NEW[6])
+        run, days = stored(engine)
+        assert run.status == "running", run.detail
+        with Session(engine) as db:
+            got.append(([r.data["close"] for r in db.scalars(select(PlainPaperInput).order_by(PlainPaperInput.day))], [x.paper for x in days],
+                        run.checks["price_overlap"]["tradier_history"]))
+        with engine.begin() as c:
+            c.execute(text("TRUNCATE plain_paper_days, plain_paper_inputs, plain_paper_run CASCADE"))
+    assert [g[2] for g in got] == ["as traded", "dividends built in"]
+    assert got[0][0][0]["XLU"] == got[1][0][0]["XLU"] == round(plain.close["XLU"][NEW[0]], 4)   # the real close, not the lowered one
+    assert got[0][1] == got[1][1]
 
 
 def test_waits_when_sources_disagree_and_says_so_once(engine, admin):

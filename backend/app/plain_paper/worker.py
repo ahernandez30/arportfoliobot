@@ -147,6 +147,22 @@ def as_traded(g: dict, f: str, d: date) -> float:
     return out
 
 
+def without_dividends(g: dict, f: str, d: date) -> float | None:
+    """Tradier's close for day d with later dividends put back, or None when no dividend came after d.
+    Its history lowers every close before an ex-date by that dividend, so only the newest closes are the real ones."""
+    div, bars = g["div"][f], g["bars"][f]
+    if not g.get("adjusted") or not any(x > d for x in div):
+        return None
+    days, scale, real = sorted(bars), 1.0, 0.0
+    for i in range(len(days) - 1, -1, -1):
+        paid = div.get(days[i + 1], 0.0) if i + 1 < len(days) else 0.0
+        real = bars[days[i]].close / scale + paid
+        scale *= 1 - paid / real
+        if days[i] == d:
+            return real
+    return None
+
+
 def one_day(g: dict, d: date, rate_before: tuple[float, str] | None) -> dict:
     x = {"close": {}, "second": {}, "div": {}, "split": {}, "bars": {}, "div_source": g["div_source"]}
     for f in R.FUNDS:
@@ -154,19 +170,27 @@ def one_day(g: dict, d: date, rate_before: tuple[float, str] | None) -> dict:
         if b is None or not b.close:
             raise Wait(f"No {f} close for {d} yet.")
         k = as_traded(g, f, d)
-        x["close"][f] = round(b.close * k, 4)
-        two = g["second"][f].get(d)
+        back = without_dividends(g, f, d)
+        one, two = round((back or b.close) * k, 4), g["second"][f].get(d)
         if two is not None:
             two = round(two * k, 4)
-            x["second"][f] = two
-            if abs(b.close * k / two - 1) > MAX_GAP:
-                raise Wait(f"{f} close for {d}: Tradier says {x['close'][f]}, Yahoo says {two}. They differ by more than 0.5%.")
+            if abs(one / two - 1) > MAX_GAP:
+                raise Wait(f"{f} close for {d}: Tradier says {one}, Yahoo says {two}. They differ by more than 0.5%.")
+        if back is None:
+            x["close"][f] = one
+            if two is not None:
+                x["second"][f] = two
+        elif two is None:
+            raise Wait(f"No real {f} close for {d}: Tradier's is lowered by a later dividend and Yahoo did not answer.")
+        else:                           # a past day: Yahoo has the price that really printed, Tradier checks it
+            x["close"][f], x["second"][f] = two, one
+            x.setdefault("close_from_yahoo", []).append(f)
         if g["div"][f].get(d):
             x["div"][f] = round(g["div"][f][d] * k, 6)
         if g["split"][f].get(d):
             x["split"][f] = g["split"][f][d]
         if f in R.DIP:
-            x["bars"][f] = [round(v * k, 4) for v in (b.open, b.high, b.low)]
+            x["bars"][f] = [round(v * x["close"][f] / b.close, 4) for v in (b.open, b.high, b.low)]
     known = [t for t in g["tbill"] if t < d]     # the rate known before the day starts
     if known:
         x["tbill"], x["tbill_day"] = g["tbill"][max(known)], max(known).isoformat()
@@ -178,8 +202,10 @@ def one_day(g: dict, d: date, rate_before: tuple[float, str] | None) -> dict:
 
 
 def overlap(g: dict) -> dict:
-    """Do Tradier closes + dividends rebuild the tested price file where both exist? The spec asks for this before trading."""
-    s, worst, where, n = seed(), 0.0, "", 0
+    """Do Tradier's closes rebuild the tested price file where both exist? The spec asks for this before trading.
+    Tradier may quote past closes as traded (dividends must be added) or with dividends built in: whichever fits is recorded
+    in g["adjusted"], and if neither fits the account does not start."""
+    s, worst, n = seed(), {False: (0.0, ""), True: (0.0, "")}, 0
     days = [t.date() for t in s.index if t.date() >= OVERLAP_FROM]
     for f in R.FUNDS:
         old = s[f].values[-len(days):]
@@ -187,15 +213,18 @@ def overlap(g: dict) -> dict:
             a, b = g["bars"][f].get(days[i - 1]), g["bars"][f].get(days[i])
             if a is None or b is None:
                 raise Wait(f"Tradier has no {f} close for {days[i]}, needed to check its prices against the tested file.")
-            gap = abs((b.close + g["div"][f].get(days[i], 0.0)) / a.close - old[i] / old[i - 1])
             n += 1
-            if gap > worst:
-                worst, where = gap, f"{f} {days[i]}"
-    out = {"compared": n, "from": days[0].isoformat(), "to": days[-1].isoformat(), "worst_gap": round(worst, 6), "worst": where,
-           "limit": OVERLAP_GAP, "dividends_from": g["div_source"]}
-    if worst > OVERLAP_GAP:
-        raise Wait(f"Tradier prices do not match the tested file: {where} is off by {worst:.2%}. The paper account did not start.")
-    return out
+            for built_in in (False, True):
+                paid = 0.0 if built_in else g["div"][f].get(days[i], 0.0)
+                gap = abs((b.close + paid) / a.close - old[i] / old[i - 1])
+                worst[built_in] = max(worst[built_in], (gap, f"{f} {days[i]}"))
+    g["adjusted"] = worst[True][0] < worst[False][0]
+    gap, where = worst[g["adjusted"]]
+    if gap > OVERLAP_GAP:
+        raise Wait(f"Tradier prices do not match the tested file: {where} is off by {gap:.2%}. The paper account did not start.")
+    return {"compared": n, "from": days[0].isoformat(), "to": days[-1].isoformat(), "worst_gap": round(gap, 6), "worst": where, "limit": OVERLAP_GAP,
+            "dividends_from": g["div_source"], "tradier_history": "dividends built in" if g["adjusted"] else "as traded",
+            "other_reading_gap": round(worst[not g["adjusted"]][0], 6)}
 
 
 def _compute(t: dict, picks: dict[int, str], start: str):
@@ -262,6 +291,7 @@ async def evening(db: Session, md, http, now: datetime) -> list[str]:
     g = await gather(md, http, first, todo[-1])
     if not inputs:
         run.checks = {**run.checks, "price_overlap": overlap(g)}
+    g["adjusted"] = run.checks["price_overlap"]["tradier_history"] == "dividends built in"
     # A one-off closure: no fund traded that day, but they all have a later one.
     todo = [d for d in todo if any(d in g["bars"][f] for f in R.FUNDS) or not any(max(g["bars"][f], default=d) > d for f in R.FUNDS)]
     volumes = {f: {k: b.volume for k, b in g["bars"][f].items()} for f in R.DIP}
@@ -316,6 +346,8 @@ async def run_once(engine: Engine, providers: ProviderCache, http, now: datetime
             run = db.get(PlainPaperRun, 1)
             if run is not None and run.status != "stopped":
                 text, fresh = str(exc), run.said != str(exc)[:200]
+                if fresh:
+                    log.info("plain paper is waiting: %s", text)
                 run.status, run.detail, run.said, run.checked_at = "waiting", text, text[:200], now
                 db.commit()
                 # A price that is only late is normal in the evening; everything else is worth a message, once.
