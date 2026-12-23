@@ -33,16 +33,11 @@ class World:
             for d in NEW:
                 p = round(p * float(np.exp(rng.normal(0, .012))), 2)
                 self.close[f][d] = p
-        self.built_in = False  # True: Tradier lowers past closes by later dividends, the way the live server does
+        self.lowered = {}  # (fund, day) -> Tradier's wrong close, for its next-day-dividend quirk
         self.last, self.yahoo_up, self.wrong, self.div, self.split = NEW[0], True, {}, {}, {}
 
     def tradier(self, f):
-        days, out, m = [d for d in self.close[f] if d <= self.last], {}, 1.0
-        for i in range(len(days) - 1, -1, -1):
-            if self.built_in and i + 1 < len(days):
-                m *= 1 - self.div.get((f, days[i + 1]), 0) / self.close[f][days[i]]
-            out[days[i]] = round(self.close[f][days[i]] * m, 2) if self.built_in else self.close[f][days[i]]
-        return dict(sorted(out.items()))
+        return {d: self.lowered.get((f, d), c) for d, c in self.close[f].items() if d <= self.last}
 
     def md(self):
         bars = {}
@@ -63,7 +58,7 @@ class World:
         ev = {"dividends": {str(ts(d)): {"date": ts(d), "amount": a} for (g, d), a in self.div.items() if g == f and d <= self.last},
               "splits": {str(ts(d)): {"date": ts(d), "numerator": a, "denominator": 1} for (g, d), a in self.split.items() if g == f and d <= self.last}}
         return httpx.Response(200, json={"chart": {"result": [{"timestamp": [ts(d) for d in days], "events": ev, "indicators": {
-            "quote": [{"close": [self.wrong.get((f, d), self.close[f][d]) for d in days]}]}}]}})
+            "quote": [{k: [self.wrong.get((f, d), self.close[f][d]) * m for d in days] for k, m in (("open", 1), ("high", 1.005), ("low", .995), ("close", 1))}]}}]}})
 
 
 class Providers:
@@ -171,31 +166,23 @@ def test_dividend_and_split_are_cash_and_shares_not_a_loss(engine, admin):
     assert next(h["shares"] for h in p["holdings"] if h["fund"] == k) == 2 * n and abs(p["gap"]) < 2e-5
 
 
-def test_tradier_history_with_dividends_built_in(engine, admin):
-    """What the live server found on 23 Dec 2026: Tradier's past closes are lowered by later dividends."""
-    plain, live = World(), World()
-    live.built_in = True
-    for w in (plain, live):     # a real dividend in the overlap: the tested file already includes it, so today's closes must not
-        d = OLD[-40]
-        for x in [k for k in w.close["XLU"] if k < d]:
-            w.close["XLU"][x] /= 1 - .3 / (w.close["XLU"][OLD[-41]] + .3)
-        w.div[("XLU", d)] = .3
-        for f in ("XLU", "SPY", "TLT"):
-            w.div[(f, NEW[2])] = round(w.close[f][NEW[1]] * .007, 3)
-    got = []
-    for w in (plain, live):
-        evening(engine, w, NEW[4])   # the first run comes after the dividend, so NEW[0] and NEW[1] are past days
-        evening(engine, w, NEW[6])
-        run, days = stored(engine)
-        assert run.status == "running", run.detail
-        with Session(engine) as db:
-            got.append(([r.data["close"] for r in db.scalars(select(PlainPaperInput).order_by(PlainPaperInput.day))], [x.paper for x in days],
-                        run.checks["price_overlap"]["tradier_history"]))
-        with engine.begin() as c:
-            c.execute(text("TRUNCATE plain_paper_days, plain_paper_inputs, plain_paper_run CASCADE"))
-    assert [g[2] for g in got] == ["as traded", "dividends built in"]
-    assert got[0][0][0]["XLU"] == got[1][0][0]["XLU"] == round(plain.close["XLU"][NEW[0]], 4)   # the real close, not the lowered one
-    assert got[0][1] == got[1][1]
+def test_tradier_lowers_a_close_by_the_next_dividend(engine, admin):
+    """Found on the live server, 23 Dec 2026: Tradier's XLU close for 18 Sep was the real one minus the next day's dividend."""
+    w = World()
+    w.div[("SPY", NEW[2])] = 5.0
+    w.lowered[("SPY", NEW[1])] = w.close["SPY"][NEW[1]] - 5.0
+    evening(engine, w, NEW[0])
+    assert evening(engine, w, NEW[1]) == []                      # that evening the dividend is not known yet: wait
+    assert evening(engine, w, NEW[2]) == ["2026-12-15", "2026-12-16"]
+    with Session(engine) as db:
+        x = db.get(PlainPaperInput, NEW[1]).data
+    assert x["close"]["SPY"] == round(w.close["SPY"][NEW[1]], 4) and x["tradier_lowered_by_next_dividend"] == ["SPY"]
+
+
+def test_does_not_start_if_the_two_sources_disagree(engine, admin):
+    w = World()
+    w.lowered[("XLU", OLD[-20])] = w.close["XLU"][OLD[-20]] * .99
+    assert evening(engine, w, NEW[0]) == [] and "Yahoo and Tradier disagree on XLU" in stored(engine)[0].detail
 
 
 def test_waits_when_sources_disagree_and_says_so_once(engine, admin):
@@ -211,11 +198,11 @@ def test_waits_when_sources_disagree_and_says_so_once(engine, admin):
     assert evening(engine, w, NEW[1], 19) == ["2026-12-15"] and stored(engine)[0].status == "running"
 
 
-def test_waits_without_dividends_or_a_close(engine, admin):
+def test_waits_without_yahoo_or_a_close(engine, admin):
     w = World()
     evening(engine, w, NEW[0])
     w.yahoo_up = False
-    assert evening(engine, w, NEW[1]) == [] and "dividend" in stored(engine)[0].detail
+    assert evening(engine, w, NEW[1]) == [] and "Yahoo did not answer" in stored(engine)[0].detail
     w.yahoo_up = True
     del w.close["XLB"][NEW[1]]
     assert evening(engine, w, NEW[1]) == [] and "XLB" in stored(engine)[0].detail
@@ -296,15 +283,3 @@ def test_audit_files_and_who_may_read_them(engine, admin, admin_client):
     assert signed_in("other@example.com").get("/api/plain-paper").status_code == 403
     assert json.dumps(j)
 
-
-def test_tradier_dividend_table_must_cover_every_payer():
-    class Md:
-        def __init__(self, funds):
-            self.funds = funds
-
-        async def _get(self, path, params):
-            return [{"request": f, "results": [{"tables": {"cash_dividends": [{"ex_date": "2026-12-18", "cash_amount": 1.2}]}}, {"tables": {"cash_dividends": None}}]} for f in self.funds]
-    all_of_them = [f for f in R.FUNDS if f not in ("GLD", "SLV")]
-    got = asyncio.run(feed.tradier_dividends(Md(all_of_them), R.FUNDS))
-    assert got["SPY"] == {date(2026, 12, 18): 1.2}
-    assert asyncio.run(feed.tradier_dividends(Md(all_of_them[:-1]), R.FUNDS)) is None
