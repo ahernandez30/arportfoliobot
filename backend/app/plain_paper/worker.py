@@ -172,10 +172,16 @@ def one_day(g: dict, d: date, rate_before: tuple[float, str] | None) -> dict:
         k = as_traded(g, f, d)
         o, h, lo, c = (round(v * k, 4) for v in g["real"][f][d])
         two = round(g["second"][f][d].close * k, 4)
-        gap, quirk = compare(g, f, d)
+        filled = g.get("fallback", {}).get(d, {})
+        gap, quirk = (0.0, False) if f in filled else compare(g, f, d)
         if gap > MAX_GAP:
             raise Wait(f"{f} close for {d}: Yahoo says {c}, Tradier says {two}. They differ by more than 0.5%.")
-        x["close"][f], x["second"][f] = c, two
+        x["close"][f] = c
+        if f in filled:                 # no second opinion that day: Yahoo was blank
+            x.setdefault("price_source", {})[f] = "tradier_fallback"
+            x.setdefault("fallback_5day_max_diff", {})[f] = round(filled[f], 8)
+        else:
+            x["second"][f] = two
         if quirk:
             x.setdefault("tradier_lowered_by_next_dividend", []).append(f)
         if g["div"][f].get(d):
@@ -288,6 +294,13 @@ async def evening(db: Session, md, http, now: datetime) -> list[str]:
     if not inputs:
         run.checks = {**run.checks, "price_overlap": overlap(g)}
     todo = [d for d in todo if not closed_that_day(g, d)]
+    try:
+        g["fallback"] = feed.fill_gaps(g, todo, now)
+    except feed.FallbackRefused as exc:
+        raise Wait(str(exc))
+    for d, x in inputs[-10:]:
+        if x.get("price_source") and (wrong := feed.recheck(g, d, x)):
+            raise Wait(wrong)
     volumes = {f: {k: b.volume for k, b in g["second"][f].items()} for f in R.DIP}
     if run.start_day is None:
         for d in todo:                    # every catch-up day must be complete before the start is fixed

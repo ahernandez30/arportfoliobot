@@ -191,14 +191,74 @@ def test_a_blank_yahoo_day_is_not_a_holiday(engine, admin):
     w = World()
     evening(engine, w, NEW[0])
     w.blank.add(NEW[1])
-    assert evening(engine, w, NEW[2]) == []
+    assert evening(engine, w, NEW[1], 20) == []
     run, days = stored(engine)
     assert run.status == "waiting" and str(NEW[1]) in run.detail and len(days) == 1
-    evening(engine, w, NEW[3], 10)                                # still missing the next morning: say so
+    evening(engine, w, NEW[2], 9)                                 # still missing the next morning: say so
     with Session(engine) as db:
         assert len(list(db.scalars(select(Notification)))) == 1
     w.blank.clear()
     assert evening(engine, w, NEW[2]) == ["2026-12-15", "2026-12-16"]
+
+
+def blank_run(engine, w, k=6):
+    """k stored days, then a day Yahoo leaves blank."""
+    for d in NEW[:k]:
+        evening(engine, w, d)
+    w.blank.add(NEW[k])
+    return NEW[k], NEW[k + 1]
+
+
+def test_tradier_stands_in_only_after_ten_the_next_trading_day(engine, admin, admin_client):
+    w = World()
+    gap, after = blank_run(engine, w)
+    w.lowered[("TLT", NEW[4])] = w.close["TLT"][NEW[4]] * 1.0004
+    assert evening(engine, w, gap, 23) == [] and evening(engine, w, after, 9, 59) == []
+    assert evening(engine, w, after, 10, 0) == [gap.isoformat()]
+    with Session(engine) as db:
+        x = db.get(PlainPaperInput, gap).data
+    assert x["close"] == {f: round(w.close[f][gap], 4) for f in R.FUNDS} and x["second"] == {}
+    assert set(x["price_source"].values()) == {"tradier_fallback"} and len(x["price_source"]) == 20
+    assert x["fallback_5day_max_diff"]["TLT"] == pytest.approx(.0004, abs=1e-6) and x["fallback_5day_max_diff"]["SPY"] == 0
+    assert evening(engine, w, after) == [after.isoformat()]
+    with Session(engine) as db:
+        assert "price_source" not in db.get(PlainPaperInput, after).data
+    assert admin_client.get("/api/plain-paper").json()["chain_ok"] is True
+    w.blank.clear()                                               # Yahoo has the day after all, and it agrees
+    assert evening(engine, w, NEW[8]) == [NEW[8].isoformat()]
+
+
+@pytest.mark.parametrize("trouble, says", [("gap", "0.05%"), ("split", "split"), ("dividend", "dividend follows"), ("range", "range")])
+def test_the_stand_in_is_refused_and_announced(engine, admin, trouble, says):
+    w = World()
+    gap, after = blank_run(engine, w)
+    if trouble == "gap":
+        w.lowered[("XLU", NEW[3])] = w.close["XLU"][NEW[3]] * .9992
+    elif trouble == "split":
+        w.split[("XLU", NEW[5])] = 2
+    elif trouble == "dividend":
+        w.div[("XLU", after)] = .3
+    else:
+        md = w.md
+        def broken():
+            m = md()
+            m._bars[("XLU", "1D")] = [Bar(b.time, b.open, b.high, b.low, b.low - .3, b.volume) if b.time == date_to_epoch(gap) else b for b in m._bars[("XLU", "1D")]]
+            return m
+        w.md = broken
+    assert evening(engine, w, after, 11) == []
+    run, days = stored(engine)
+    assert run.status == "waiting" and "XLU" in run.detail and says in run.detail and len(days) == 6
+    with Session(engine) as db:
+        assert len(list(db.scalars(select(Notification)))) == 1
+
+
+def test_a_dividend_yahoo_was_missing_is_noticed_later(engine, admin):
+    w = World()
+    gap, after = blank_run(engine, w)
+    evening(engine, w, after, 11)
+    w.blank.clear()
+    w.div[("XLU", gap)] = .3
+    assert evening(engine, w, after) == [] and "XLU" in stored(engine)[0].detail and "needs a look" in stored(engine)[0].detail
 
 
 def test_a_day_neither_source_has_was_a_closure(engine, admin):
