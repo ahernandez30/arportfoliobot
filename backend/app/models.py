@@ -1187,3 +1187,23 @@ class PlainPaperDay(Base):
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CloseQuote(Base):
+    """One SPY or TLT quote near the close, as received. `slot` is seconds from the close (-900 to 300). Never updated."""
+
+    __tablename__ = "close_quotes"
+    __table_args__ = (UniqueConstraint("day", "symbol", "slot", name="close_quotes_once"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[date] = mapped_column(Date)
+    symbol: Mapped[str] = mapped_column(String(16))
+    slot: Mapped[int] = mapped_column(Integer)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    bid: Mapped[float | None] = mapped_column(Float)
+    ask: Mapped[float | None] = mapped_column(Float)
+    last: Mapped[float | None] = mapped_column(Float)
+    last_trade_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    spread_bp: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str] = mapped_column(String(40), default="", server_default="")

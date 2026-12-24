@@ -6,6 +6,7 @@ Stage 4: the paper trading engine (app.paper_worker).
 Stage 6: automatic paper trading from strategy signals (app.auto_trader).
 Backtest plan: downloads of real option prices the user agreed to (app.data_jobs).
 Paper strategy: the frozen plain candidate, once an evening (app.plain_paper.worker).
+Close quotes: SPY and TLT bid/ask near the close, recorded only (app.close_quotes.logger).
 Swaps: few-minute marks and daily volatility for option pairs (app.swaps_worker).
 """
 import asyncio
@@ -14,6 +15,7 @@ import signal
 import threading
 
 from app import auto_trader, data_jobs, fundamentals_worker, iv_hawk_worker, leaps_worker, paper_worker, position_history, snapshots, swaps_worker
+from app.close_quotes import logger as close_quotes
 from app.config import get_settings
 from app.db import get_engine, record_heartbeat
 from app.feed import FeedManager
@@ -56,6 +58,7 @@ async def run_async(stop: asyncio.Event, *, feeds: bool = True) -> None:
         tasks.append(asyncio.create_task(iv_hawk_worker.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(position_history.run(get_engine(), stop)))
         tasks.append(asyncio.create_task(plain_worker.run(get_engine(), stop)))
+        tasks.append(asyncio.create_task(close_quotes.run(get_engine(), stop)))
     await asyncio.gather(*tasks)
     log.info("worker stopped")
 
