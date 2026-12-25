@@ -16,6 +16,7 @@ const TABS: { to: string; label: string; icon: string; admin?: boolean }[] = [
   { to: '/decision', label: 'Decision', icon: 'M12 3v18M5 7h14M7 7l-3 7h6zM17 7l-3 7h6z' },
   { to: '/leaps', label: 'LEAPS', icon: 'M4 18l5-6 4 3 7-9M20 6v5M20 6h-5' },
   { to: '/plain-paper', label: 'Paper Strategy', icon: 'M7 3h10v18l-5-3-5 3zM10 8h4M10 12h4', admin: true },
+  { to: '/paper-41a', label: '41A Paper', icon: 'M7 3h10v18l-5-3-5 3zM9 12h6M12 9v6', admin: true },
   { to: '/accounts', label: 'Account Manager', icon: 'M4 5h16M4 10h16M4 15h10M4 20h7' },
   { to: '/charts', label: 'Charts', icon: 'M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z' },
   { to: '/config', label: 'Config', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4' },
