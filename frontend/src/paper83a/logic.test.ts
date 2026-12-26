@@ -14,7 +14,8 @@ test('the month-end trade is told step by step', () => {
   expect(line({ ...picked, day: '2027-01-29', trades_month_end: false, target_weights: {} })).toBe('none open.')
 })
 test('a December trade that was never joined is not shown as open', () => {
-  expect(plan({ ...picked, day: '2026-12-31', resets_sectors: true, trade_next: true, trades_month_end: false, target_weights: {} }, (x) => x).at(-1)![1]).toBe('none open.')
+  expect(plan({ ...picked, day: '2026-12-31', resets_sectors: true, trade_next: true, trades_month_end: false, target_weights: {},
+    month_end_flow: { ...picked.month_end_flow, signal_day: '2026-12-22', bought_at: '2026-12-23', sold_at: '2026-12-31' } }, (x) => x).at(-1)![1]).toBe('none open.')
 })
 test('compared with the same money in SPY', () => {
   expect(sumUp({ size: 500_000, days: [] })).toMatchObject({ equity: 500_000, gap: 0, worstDrop: 0 })
