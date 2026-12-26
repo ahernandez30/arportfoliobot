@@ -20,6 +20,7 @@ const LeapsPage = lazy(() => import('./leaps/LeapsPage'))
 const IvHawkPage = lazy(() => import('./ivhawk/IvHawkPage'))
 const PlainPaperPage = lazy(() => import('./plainpaper/PlainPaperPage'))
 const Paper41APage = lazy(() => import('./paper41a/Paper41APage'))
+const Paper83APage = lazy(() => import('./paper83a/Paper83APage'))
 const DecisionPage = lazy(() => import('./decision/DecisionPage'))
 const TaPage = lazy(() => import('./ta/TaPage'))
 const FundamentalsPage = lazy(() => import('./fundamentals/FundamentalsPage'))
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="iv-hawk" element={<IvHawkPage />} />
             <Route path="plain-paper" element={<PlainPaperPage />} />
             <Route path="paper-41a" element={<Paper41APage />} />
+            <Route path="paper-83a" element={<Paper83APage />} />
             <Route path="decision" element={<DecisionPage />} />
             <Route path="technical" element={<TaPage />} />
             <Route path="fundamentals" element={<FundamentalsPage />} />

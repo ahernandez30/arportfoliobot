@@ -1249,3 +1249,44 @@ class Paper41ADay(Base):
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Paper83ARun(Base):
+    """The one paper account of the frozen 83A strategy (app.paper_83a), separate from the other two. `config_hash` is the fingerprint of the rules it started with."""
+
+    __tablename__ = "paper_83a_run"
+    __table_args__ = (CheckConstraint("id = 1", name="paper_83a_run_only_one"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    version: Mapped[str] = mapped_column(String(32))
+    config_hash: Mapped[str] = mapped_column(String(64))
+    start_day: Mapped[date | None] = mapped_column(Date)  # the first decision; the first trades are at the next close
+    status: Mapped[str] = mapped_column(String(16), default="starting")  # starting, ready, running, waiting, stopped
+    detail: Mapped[str] = mapped_column(Text, default="")
+    said: Mapped[str] = mapped_column(String(200), default="")  # the last problem announced
+    checks: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Paper83AInput(Base):
+    """Every price, dividend and rate the paper account used for one day, as received."""
+
+    __tablename__ = "paper_83a_inputs"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    data: Mapped[dict] = mapped_column(JSONB)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Paper83ADay(Base):
+    """One finished day: what the paper account did (none on the start day) and what it decided. Never updated."""
+
+    __tablename__ = "paper_83a_days"
+
+    day: Mapped[date] = mapped_column(ForeignKey("paper_83a_inputs.day"), primary_key=True)
+    paper: Mapped[dict | None] = mapped_column(JSONB)
+    decision: Mapped[dict] = mapped_column(JSONB)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
